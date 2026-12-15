@@ -34,12 +34,18 @@ function decimalField(min: Decimal.Value, maxDecimalPlaces: number) {
     });
 }
 
+const optionalDecimal = (min: Decimal.Value, maxDecimalPlaces: number) =>
+  z.preprocess(
+    (v) => (v === "" || v === null ? undefined : v),
+    decimalField(min, maxDecimalPlaces).optional(),
+  );
+
 export const accountTypeSchema = z.enum(["BROKERAGE", "IRA"]);
 
 export const accountCreateSchema = z.object({
   name: z.string().trim().min(1, "name is required").max(80),
   type: accountTypeSchema,
-  cash: decimalField(0, 2).optional(),
+  cash: optionalDecimal(0, 2),
 });
 
 export const accountUpdateSchema = accountCreateSchema.partial();
@@ -56,13 +62,13 @@ export const assetCreateSchema = z.object({
     .regex(/^[A-Za-z0-9.\-]+$/, "letters, digits, dot and dash only")
     .transform((s) => s.toUpperCase()),
   name: z.string().trim().min(1, "name is required").max(120),
-  price: decimalField(0, 4).optional(),
+  price: optionalDecimal(0, 4),
 });
 
 export const assetUpdateSchema = z.object({
   symbol: assetCreateSchema.shape.symbol.optional(),
   name: assetCreateSchema.shape.name.optional(),
-  price: decimalField(0, 4).optional(),
+  price: optionalDecimal(0, 4),
 });
 
 export type AssetCreateInput = z.output<typeof assetCreateSchema>;
