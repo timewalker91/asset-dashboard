@@ -39,6 +39,24 @@ export function emptyPosition(): ReplayResult {
   };
 }
 
+export function toEngineTrade(t: {
+  id: string;
+  side: TradeSide;
+  quantity: Decimal;
+  price: Decimal;
+  tradeDate: Date;
+  createdAt: Date;
+}): EngineTrade {
+  return {
+    id: t.id,
+    side: t.side,
+    quantity: t.quantity,
+    price: t.price,
+    tradeDate: t.tradeDate,
+    createdAt: t.createdAt,
+  };
+}
+
 export function replay(trades: EngineTrade[]): ReplayResult {
   const ordered = [...trades].sort(compareTrades);
 

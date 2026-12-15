@@ -44,6 +44,9 @@ export const accountCreateSchema = z.object({
 
 export const accountUpdateSchema = accountCreateSchema.partial();
 
+export type AccountCreateInput = z.output<typeof accountCreateSchema>;
+export type AccountUpdateInput = z.output<typeof accountUpdateSchema>;
+
 export const assetCreateSchema = z.object({
   symbol: z
     .string()
@@ -62,7 +65,44 @@ export const assetUpdateSchema = z.object({
   price: decimalField(0, 4).optional(),
 });
 
-export type AccountCreateInput = z.output<typeof accountCreateSchema>;
-export type AccountUpdateInput = z.output<typeof accountUpdateSchema>;
 export type AssetCreateInput = z.output<typeof assetCreateSchema>;
 export type AssetUpdateInput = z.output<typeof assetUpdateSchema>;
+
+const positiveDecimal = (maxDecimalPlaces: number) =>
+  decimalField(0, maxDecimalPlaces).refine(
+    (v) => new Decimal(v).gt(0),
+    "must be greater than 0",
+  );
+
+export const tradeDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "must be YYYY-MM-DD")
+  .transform((value, ctx) => {
+    const d = new Date(`${value}T00:00:00.000Z`);
+    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== value) {
+      ctx.addIssue({ code: "custom", message: "not a real calendar date" });
+      return z.NEVER;
+    }
+    return d;
+  });
+
+export const tradeCreateSchema = z.object({
+  accountId: z.string().trim().min(1, "account is required"),
+  assetId: z.string().trim().min(1, "asset is required"),
+  side: z.enum(["BUY", "SELL"]),
+  quantity: positiveDecimal(6),
+  price: positiveDecimal(4),
+  tradeDate: tradeDateSchema,
+  note: z
+    .string()
+    .trim()
+    .max(500)
+    .nullable()
+    .optional()
+    .transform((n) => (n === "" ? null : n)),
+});
+
+export const tradeUpdateSchema = tradeCreateSchema.partial();
+
+export type TradeCreateInput = z.output<typeof tradeCreateSchema>;
+export type TradeUpdateInput = z.output<typeof tradeUpdateSchema>;
