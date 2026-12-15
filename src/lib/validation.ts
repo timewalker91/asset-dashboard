@@ -83,6 +83,13 @@ export const tradeDateSchema = z
       ctx.addIssue({ code: "custom", message: "not a real calendar date" });
       return z.NEVER;
     }
+    if (d.getTime() > Date.now()) {
+      ctx.addIssue({
+        code: "custom",
+        message: "can't be in the future",
+      });
+      return z.NEVER;
+    }
     return d;
   });
 

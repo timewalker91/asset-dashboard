@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { parseBody, toErrorResponse } from "@/lib/http";
+import { parseBody, readJson, toErrorResponse } from "@/lib/http";
 import { assetUpdateSchema } from "@/lib/validation";
 import {
   deleteAsset,
@@ -21,7 +21,7 @@ export async function GET(_request: Request, ctx: Ctx) {
 export async function PATCH(request: Request, ctx: Ctx) {
   try {
     const { id } = await ctx.params;
-    const data = parseBody(assetUpdateSchema, await request.json());
+    const data = parseBody(assetUpdateSchema, await readJson(request));
     return NextResponse.json(await updateAsset(id, data));
   } catch (e) {
     return toErrorResponse(e);

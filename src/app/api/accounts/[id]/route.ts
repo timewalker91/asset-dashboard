@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { parseBody, toErrorResponse } from "@/lib/http";
+import { parseBody, readJson, toErrorResponse } from "@/lib/http";
 import { accountUpdateSchema } from "@/lib/validation";
 import {
   deleteAccount,
@@ -21,7 +21,7 @@ export async function GET(_request: Request, ctx: Ctx) {
 export async function PATCH(request: Request, ctx: Ctx) {
   try {
     const { id } = await ctx.params;
-    const data = parseBody(accountUpdateSchema, await request.json());
+    const data = parseBody(accountUpdateSchema, await readJson(request));
     return NextResponse.json(await updateAccount(id, data));
   } catch (e) {
     return toErrorResponse(e);

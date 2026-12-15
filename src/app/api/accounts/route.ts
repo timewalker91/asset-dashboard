@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { parseBody, toErrorResponse } from "@/lib/http";
+import { parseBody, readJson, toErrorResponse } from "@/lib/http";
 import { accountCreateSchema } from "@/lib/validation";
 import { createAccount, listAccounts } from "@/services/accounts";
 
@@ -13,7 +13,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const data = parseBody(accountCreateSchema, await request.json());
+    const data = parseBody(accountCreateSchema, await readJson(request));
     return NextResponse.json(await createAccount(data), { status: 201 });
   } catch (e) {
     return toErrorResponse(e);

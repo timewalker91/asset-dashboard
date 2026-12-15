@@ -21,6 +21,14 @@ export function toErrorResponse(e: unknown): NextResponse {
   );
 }
 
+export async function readJson(request: Request): Promise<unknown> {
+  try {
+    return await request.json();
+  } catch {
+    throw new ServiceError(400, "Request body is not valid JSON.");
+  }
+}
+
 export function parseBody<T extends z.ZodType>(
   schema: T,
   body: unknown,
