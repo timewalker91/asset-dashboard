@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { NavLinks } from "@/components/nav";
 import "./globals.css";
 
@@ -16,7 +17,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <span className="site-title">
             <Link href="/">Asset Dashboard</Link>
           </span>
-          <NavLinks />
+          <Suspense fallback={null}>
+            <NavLinks />
+          </Suspense>
         </header>
         <main>{children}</main>
       </body>

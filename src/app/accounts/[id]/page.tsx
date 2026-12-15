@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, Suspense, useEffect, useState } from "react";
 import { Banner, EmptyState, ErrorPage, Field, Spinner } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { fmtMoney, fmtQty, fmtSignedMoney } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 import type { AccountDetailDTO } from "@/types";
 
-export default function AccountDetailPage() {
+function AccountDetailView() {
   const params = useParams<{ id: string }>();
   const {
     data,
@@ -171,5 +171,13 @@ export default function AccountDetailPage() {
         )}
       </div>
     </>
+  );
+}
+
+export default function AccountDetailPage() {
+  return (
+    <Suspense fallback=<Spinner label="Loading…" />>
+      <AccountDetailView />
+    </Suspense>
   );
 }
