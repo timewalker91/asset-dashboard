@@ -1,7 +1,7 @@
 import { Prisma } from "@/generated/prisma/client";
 import { Decimal } from "decimal.js";
 import { prisma } from "@/lib/db";
-import { replay, type EngineTrade } from "@/lib/holdings";
+import { replay, toEngineTrade, type EngineTrade } from "@/lib/holdings";
 import { ServiceError } from "@/lib/http";
 import type {
   AccountCreateInput,
@@ -94,24 +94,6 @@ function toHoldingRow(
     value: s(value),
     unrealized: s(unrealized),
     realized: r.realized.toString(),
-  };
-}
-
-function toEngineTrade(t: {
-  id: string;
-  side: "BUY" | "SELL";
-  quantity: Decimal;
-  price: Decimal;
-  tradeDate: Date;
-  createdAt: Date;
-}): EngineTrade {
-  return {
-    id: t.id,
-    side: t.side,
-    quantity: t.quantity,
-    price: t.price,
-    tradeDate: t.tradeDate,
-    createdAt: t.createdAt,
   };
 }
 
