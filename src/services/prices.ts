@@ -1,0 +1,86 @@
+import { Decimal } from "decimal.js";
+import { prisma } from "@/lib/db";
+import { ServiceError } from "@/lib/http";
+
+const FINNHUB_BASE_URL =
+  process.env.FINNHUB_BASE_URL ?? "https://finnhub.io/api/v1/quote";
+
+export function priceFromQuote(json: unknown): Decimal | null {
+  if (typeof json !== "object" || json === null) return null;
+  const c = (json as { c?: unknown }).c;
+  if (typeof c !== "number" || !Number.isFinite(c) || c <= 0) return null;
+  try {
+    return new Decimal(c);
+  } catch {
+    return null;
+  }
+}
+
+export interface PriceRefreshResult {
+  updated: number;
+  failed: { symbol: string; reason: string }[];
+  message: string;
+}
+
+export async function refreshPrices(): Promise<PriceRefreshResult> {
+  const key = process.env.FINNHUB_API_KEY;
+  if (!key) {
+    throw new ServiceError(
+      503,
+      "No market-data API key configured. Set FINNHUB_API_KEY in .env - existing prices were kept.",
+    );
+  }
+
+  const assets = await prisma.asset.findMany({
+    select: { id: true, symbol: true },
+    orderBy: { symbol: "asc" },
+  });
+  if (assets.length === 0) {
+    return { updated: 0, failed: [], message: "No assets to refresh." };
+  }
+
+  const failed: { symbol: string; reason: string }[] = [];
+  let updated = 0;
+
+  for (const asset of assets) {
+    try {
+      const res = await fetch(
+        `${FINNHUB_BASE_URL}?symbol=${encodeURIComponent(asset.symbol)}&token=${encodeURIComponent(key)}`,
+        { signal: AbortSignal.timeout(5000) },
+      );
+      if (!res.ok) {
+        failed.push({ symbol: asset.symbol, reason: `API returned ${res.status}` });
+      } else {
+        const price = priceFromQuote(await res.json());
+        if (!price) {
+          failed.push({ symbol: asset.symbol, reason: "no data for this symbol" });
+        } else {
+          await prisma.asset.update({
+            where: { id: asset.id },
+            data: { price: price.toString(), priceAsOf: new Date() },
+          });
+          updated += 1;
+        }
+      }
+    } catch {
+      failed.push({ symbol: asset.symbol, reason: "request failed or timed out" });
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+
+  const total = assets.length;
+  const kept =
+    failed.length > 0
+      ? ` Kept previous prices for: ${failed.map((f) => f.symbol).join(", ")}.`
+      : "";
+  let message: string;
+  if (updated === 0) {
+    message = `No prices updated (${total} failed). Existing prices were kept.${kept}`;
+  } else if (updated < total) {
+    message = `Updated ${updated} of ${total} prices (quotes may be ~15 min delayed).${kept}`;
+  } else {
+    message = `Updated all ${updated} prices (quotes may be ~15 min delayed).`;
+  }
+
+  return { updated, failed, message };
+}
