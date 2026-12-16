@@ -338,6 +338,7 @@ form.inline-form > button {
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
+  white-space: nowrap;
 }
 
 input,
