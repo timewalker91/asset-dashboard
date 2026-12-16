@@ -73,57 +73,58 @@ Every asset has a current price and the time it was last set. You can:
 
 If `FINNHUB_API_KEY` is missing from `.env` or the API fails, the app keeps
 working with the last known prices and shows a clear message (per-symbol
-failures are reported). Symbols are refreshed one at a time, ~1.1 s apart, to
-stay inside Finnhub's free-tier limit of ~60 requests/minute — with 200+
-assets a full refresh takes a few minutes. Free-tier quotes are delayed ~15
-minutes; symbols must be US stocks/ETFs and unknown symbols come back as
-"no data".
+failures are reported). **Refresh Prices only fetches assets you currently
+hold shares of** (not the whole catalog), one at a time, ~1.1 s apart, to stay
+inside Finnhub's free-tier limit of ~60 requests/minute. Free-tier quotes are
+delayed ~15 minutes; symbols must be US stocks/ETFs and unknown symbols come
+back as "no data".
 
 ## Main workflows
 
 ### Record a trade
 
-1. Press **Record trade** on the Dashboard (or open
-   http://localhost:3000/trades?record=1 ).
+1. Press **Add Trade** on the Dashboard — the record form opens right there.
 2. Pick the account, then **search for the asset by typing letters** — the
    box matches every catalog symbol containing them (e.g. "AA" offers AAPL,
-   MSFT's name match, AMAT…). Choose **Buy** or **Sell**, enter quantity
-   (fractional shares OK, e.g. `0.5`), price per share, the trade date
-   (pre-filled with today, in your local time zone), and an optional note.
-3. Press **Record trade** — a green banner confirms, and the Dashboard,
-   Accounts and Assets pages show the new numbers the moment you open them
-   (every page always recalculates from the database; nothing is cached).
-4. To fix a mistake, use **Edit** or **Delete** on the trade row (on the
-   Trades page); both re-check the whole timeline, so an edit that would leave
-   any account holding a negative number of shares is refused with a clear
-   message.
-
-### Review the portfolio
-
-1. The **Dashboard** shows total value (cash + positions), the allocation bar
-   (per asset and cash), unrealized and realized P/L, and your 8 most recent
-   trades.
-2. Click an **asset** for its detail page (what each account holds, current
-   price and when it was set, its trade history), or an **account** for its
-   detail page (cash, holdings, trade history).
+   and name matches like FICO/"Fair Isaac"). Choose **Buy** or **Sell**,
+   enter quantity (fractional shares OK, e.g. `0.5`), price per share, the
+   trade date (pre-filled with today, in your local time zone), and an
+   optional note.
+3. The **Assets** page has a **Sell** button per row that opens the same form
+   pre-set to SELL for that asset.
+4. Every page recalculates from the database the moment you open it —
+   Dashboard, Accounts and Assets always reflect the newest trade.
 
 ### Manage accounts
 
 1. Go to **Accounts** and press **Add account**; choose a name and type
    (BROKERAGE or IRA — a label only).
-2. Edit the name or type with **Edit**; set the cash balance with **Edit
-   cash** on the account row.
+2. **Deposit** adds cash to an account; **Withdraw** takes cash out (it can't
+   overdraw — the balance can't go below zero). Both are recorded as
+   DEPOSIT/WITHDRAW rows in the History page, with an optional note.
 3. **Delete** removes the account *and* its trades. Because holdings and P/L
    are always recalculated from the remaining trades, every total (that
    account's, and the dashboard's) stays consistent automatically.
+
+### Review the portfolio
+
+1. The **Dashboard** shows total value (cash + positions), the allocation bar
+   (per asset and cash), unrealized and realized P/L, and your most recent
+   history.
+2. **Every stat card is clickable** — Total value, Cash, Positions, Unrealized
+   P/L and Realized P/L each expand a per-account breakdown so you can see
+   where the number comes from.
+3. Click an **asset** for its detail page (what each account holds, current
+   price and when it was set, its trade history), or an **account** for its
+   detail page (cash, holdings, trade history).
 
 ### Manage assets
 
 1. Go to **Assets** and **search by symbol or name** — the catalog ships with
    200+ US stocks and ETFs, and the box matches anything containing the
    letters you type.
-2. **Edit** an asset's name, or set its price by hand from the asset's detail
-   page.
+2. Set an asset's price by hand from the asset's detail page, or use
+   **Refresh Prices** on the Dashboard for live quotes of what you hold.
 3. **Delete** removes the asset *and* every trade in it across all accounts;
    balances and totals are recalculated from what remains.
 
@@ -141,11 +142,18 @@ minutes; symbols must be US stocks/ETFs and unknown symbols come back as
   trade create, edit and delete replays the full chronological timeline
   (ordered by trade date, then creation time, then id) and is refused with
   HTTP 409 if any holding would drop below zero at any point.
+- **Deposits and withdrawals are cash movements**, recorded as DEPOSIT /
+  WITHDRAW rows in the same history (no asset attached; the amount is stored
+  in the quantity column). A deposit increases the account's cash, a
+  withdrawal decreases it and is refused if the balance would go negative.
+  They are permanent history — the UI offers no edit or delete, and the API
+  refuses to change or remove them.
 - **Deleting an account or asset also deletes its trades** (the database
   cascades them), and every derived number — holdings, balances, P/L,
   allocation — is recalculated from the trades that remain, so nothing has to
   be "fixed up" by hand.
-- **Cash can't be negative** and is only changed by hand.
+- **Cash can't be negative.** It only changes through deposits and
+  withdrawals, which are recorded like trades.
 - **Trade dates can't be in the future.**
 - Account type (BROKERAGE/IRA) is a label only — the math is identical.
 - Realized P/L is computed per account+asset pair (like a brokerage would),
@@ -212,12 +220,12 @@ Prices: services/prices.ts ── server-side fetch with FINNHUB_API_KEY ──�
 
 | Endpoint | Methods | Purpose |
 |---|---|---|
-| `/api/accounts` | GET, POST | list (trade counts, position and market value per account) / create |
+| `/api/accounts` | GET, POST | list (trade counts, position/market value, unrealized + realized P/L per account) / create |
 | `/api/accounts/[id]` | GET, PATCH, DELETE | detail (cash, holdings, trades) / edit / delete (refused if trades exist) |
 | `/api/assets` | GET, POST | list / create |
 | `/api/assets/[id]` | GET, PATCH, DELETE | detail (per-account holdings, history) / edit incl. hand price / delete (refused if trades exist) |
-| `/api/trades` | GET, POST | list (`?accountId=&assetId=`) / record |
-| `/api/trades/[id]` | PATCH, DELETE | edit / delete (both re-validate the timeline) |
+| `/api/trades` | GET, POST | history list (`?accountId=&assetId=`) / record a BUY, SELL, DEPOSIT or WITHDRAW |
+| `/api/trades/[id]` | PATCH, DELETE | edit / delete BUY-SELL trades (re-validates the timeline; cash movements are permanent) |
 | `/api/prices/refresh` | POST | fetch quotes from Finnhub, update prices + timestamps |
 | `/api/dashboard` | GET | totals, allocation (incl. cash), unrealized + realized P/L, recent trades |
 
@@ -235,7 +243,7 @@ erDiagram
         string   id PK "cuid"
         string   name "unique"
         string   type "enum: BROKERAGE or IRA, label only"
-        string   cash "Decimal(18,2), >= 0, hand-edited"
+        string   cash "Decimal(18,2), >= 0, changed by deposits/withdrawals"
         datetime createdAt
         datetime updatedAt
     }
@@ -251,10 +259,10 @@ erDiagram
     TRADE {
         string   id PK "cuid"
         string   accountId FK "Cascade on delete"
-        string   assetId FK "Cascade on delete"
-        string   side "enum: BUY or SELL"
-        string   quantity "Decimal(18,6), fractional shares"
-        string   price "Decimal(18,4), per share"
+        string   assetId FK "nullable: DEPOSIT/WITHDRAW rows have no asset; Cascade on delete"
+        string   side "enum: BUY, SELL, DEPOSIT or WITHDRAW"
+        string   quantity "Decimal(18,6): shares, or the cash amount for deposits/withdrawals"
+        string   price "Decimal(18,4), per share; 0 for cash movements"
         date     tradeDate "date only, not in the future"
         string   note "optional"
         datetime createdAt "tie-breaker for same-day ordering"
@@ -328,10 +336,11 @@ development.
 | `npm run db:up` / `npm run db:migrate` / `npm run db:seed` / `npm run db:studio` | Docker Postgres / `prisma migrate dev` / idempotent seed / Prisma Studio |
 
 The seed loads made-up data only: 2 accounts, 200+ assets (real US symbols
-with placeholder prices — press **Refresh prices** after setting your Finnhub
-key to make them real) and 15 trades with fractional shares, buys and sells.
-It is safe to run twice — it upserts accounts/assets by unique key and only
-adds trades if the trades table is empty.
+with placeholder prices — press **Refresh Prices** after setting your Finnhub
+key to make them real), 15 security trades with fractional shares, and demo
+deposit/withdrawal rows. It is safe to run twice — it upserts
+accounts/assets by unique key and only adds trades if the trades table is
+empty.
 
 ## Scope
 

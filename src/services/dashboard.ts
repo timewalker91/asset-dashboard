@@ -1,6 +1,6 @@
 import { Decimal } from "decimal.js";
 import { prisma } from "@/lib/db";
-import { replay, toEngineTrade, type EngineTrade } from "@/lib/holdings";
+import { replay, type EngineTrade } from "@/lib/holdings";
 import { toTradeDTO, type TradeDTO } from "@/services/accounts";
 
 export interface AllocationRowDTO {
@@ -49,13 +49,22 @@ export async function getDashboard(): Promise<DashboardDTO> {
 
   const tradesByPair = new Map<string, EngineTrade[]>();
   for (const t of trades) {
+    if (!t.assetId) continue;
+    if (t.side !== "BUY" && t.side !== "SELL") continue;
     const key = `${t.accountId}:${t.assetId}`;
     let g = tradesByPair.get(key);
     if (!g) {
       g = [];
       tradesByPair.set(key, g);
     }
-    g.push(toEngineTrade(t));
+    g.push({
+      id: t.id,
+      side: t.side,
+      quantity: t.quantity,
+      price: t.price,
+      tradeDate: t.tradeDate,
+      createdAt: t.createdAt,
+    });
   }
 
   const cash = accounts.reduce(

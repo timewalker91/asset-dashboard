@@ -44,6 +44,7 @@ export function AssetPicker({ assets, value, onChange }: AssetPickerProps) {
         type="text"
         role="combobox"
         aria-expanded={open}
+        aria-controls="asset-picker-list"
         aria-label="Asset search"
         placeholder={selected ? selected.symbol : "Search symbol…"}
         value={open ? query : (selected?.symbol ?? "")}
@@ -63,6 +64,7 @@ export function AssetPicker({ assets, value, onChange }: AssetPickerProps) {
       <input type="hidden" name="assetId" value={value ?? ""} required />
       {open && (
         <ul
+          id="asset-picker-list"
           className="asset-picker-list"
           style={{
             position: "absolute",

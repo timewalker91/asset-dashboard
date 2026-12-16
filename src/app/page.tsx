@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Banner, EmptyState, ErrorPage, Spinner } from "@/components/ui";
+import { TradeForm } from "@/components/trade-form";
 import { api, ApiError } from "@/lib/api";
 import { fmtMoney, fmtQty, fmtSignedMoney } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
-import type { DashboardDTO, PriceRefreshResult } from "@/types";
+import type { AccountDTO, AssetDTO, DashboardDTO, PriceRefreshResult } from "@/types";
 
 const COLORS = [
   "#2456d6",
@@ -19,14 +20,30 @@ const COLORS = [
   "#6b7684",
 ];
 
+type StatKey = "total" | "cash" | "positions" | "unrealized" | "realized";
+
+const STAT_LABELS: Record<StatKey, string> = {
+  total: "Total value",
+  cash: "Cash",
+  positions: "Positions",
+  unrealized: "Unrealized P/L",
+  realized: "Realized P/L",
+};
+
 export default function DashboardPage() {
   const { data, error, loading, refetch } = useApi<DashboardDTO>(
     "/api/dashboard",
   );
+  const accounts = useApi<AccountDTO[]>("/api/accounts");
+  const assets = useApi<AssetDTO[]>("/api/assets");
+
   const [refreshing, setRefreshing] = useState(false);
   const [refreshResult, setRefreshResult] = useState<
     { ok: boolean; message: string } | null
   >(null);
+  const [openStat, setOpenStat] = useState<StatKey | null>(null);
+  const [showTradeForm, setShowTradeForm] = useState(false);
+  const [success, setSuccess] = useState<string | null>(null);
 
   async function refreshPrices() {
     setRefreshing(true);
@@ -61,24 +78,60 @@ export default function DashboardPage() {
   const known = allocation.filter((a) => a.pct !== null);
   const unknown = allocation.filter((a) => a.pct === null);
 
+  const statValues: Record<StatKey, { value: string | null; cls?: string }> = {
+    total: { value: totals.totalValue },
+    cash: { value: totals.cash },
+    positions: { value: totals.positionsValue },
+    unrealized: {
+      value: totals.unrealized,
+      cls: (totals.unrealized ?? "0").startsWith("-") ? "neg" : "pos",
+    },
+    realized: {
+      value: totals.realized,
+      cls: totals.realized.startsWith("-") ? "neg" : "pos",
+    },
+  };
+  const accountValue = (a: AccountDTO, stat: StatKey): string | null => {
+    switch (stat) {
+      case "total":
+        return a.marketValue;
+      case "cash":
+        return a.cash;
+      case "positions":
+        return a.positionsValue;
+      case "unrealized":
+        return a.unrealized;
+      case "realized":
+        return a.realized;
+    }
+  };
+
   return (
     <>
       <div className="page-head">
         <h1>Dashboard</h1>
         <div className="row-actions">
-          <Link href="/trades?record=1" className="btn btn-primary">
-            Record trade
-          </Link>
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              setShowTradeForm((v) => !v);
+              setOpenStat(null);
+            }}
+            disabled={accounts.loading || assets.loading}
+          >
+            {showTradeForm ? "Close" : "Add Trade"}
+          </button>
           <button
             className="btn btn-primary"
             onClick={refreshPrices}
             disabled={refreshing}
           >
-            {refreshing ? "Refreshing…" : "Refresh prices"}
+            {refreshing ? "Refreshing…" : "Refresh Prices"}
           </button>
         </div>
       </div>
 
+      {success && <Banner kind="success">{success}</Banner>}
       {refreshResult && (
         <Banner kind={refreshResult.ok ? "success" : "error"}>
           {refreshResult.message}
@@ -88,37 +141,105 @@ export default function DashboardPage() {
         <Banner kind="info">
           {totals.unknownPriceCount} asset
           {totals.unknownPriceCount === 1 ? " has" : "s have"} no price yet —
-          set one by hand on the Assets page or use Refresh prices. These
+          set one by hand on the asset&apos;s page or use Refresh Prices. These
           holdings are not counted in the totals below.
         </Banner>
       )}
 
+      {showTradeForm && accounts.data && assets.data && (
+        <TradeForm
+          accounts={accounts.data}
+          assets={assets.data}
+          onSuccess={(msg) => {
+            setSuccess(msg);
+            setShowTradeForm(false);
+            refetch();
+            accounts.refetch();
+            assets.refetch();
+          }}
+          onCancel={() => setShowTradeForm(false)}
+        />
+      )}
+
       <div className="stat-grid">
-        <div className="stat">
-          <div className="stat-label">Total value</div>
-          <div className="stat-value">{fmtMoney(totals.totalValue)}</div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">Cash</div>
-          <div className="stat-value">{fmtMoney(totals.cash)}</div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">Positions</div>
-          <div className="stat-value">{fmtMoney(totals.positionsValue)}</div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">Unrealized P/L</div>
-          <div className={`stat-value ${(totals.unrealized ?? "0").startsWith("-") ? "neg" : "pos"}`}>
-            {fmtSignedMoney(totals.unrealized)}
-          </div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">Realized P/L</div>
-          <div className={`stat-value ${totals.realized.startsWith("-") ? "neg" : "pos"}`}>
-            {fmtSignedMoney(totals.realized)}
-          </div>
-        </div>
+        {(Object.keys(STAT_LABELS) as StatKey[]).map((k) => (
+          <button
+            key={k}
+            type="button"
+            className={`stat stat-clickable${openStat === k ? " stat-open" : ""}`}
+            onClick={() => setOpenStat(openStat === k ? null : k)}
+            title={`Show ${STAT_LABELS[k].toLowerCase()} by account`}
+          >
+            <div className="stat-label">{STAT_LABELS[k]}</div>
+            <div className={`stat-value ${statValues[k].cls ?? ""}`}>
+              {k === "unrealized" || k === "realized"
+                ? fmtSignedMoney(statValues[k].value)
+                : fmtMoney(statValues[k].value)}
+            </div>
+          </button>
+        ))}
       </div>
+
+      {openStat && accounts.data && accounts.data.length > 0 && (
+        <div className="card">
+          <h2>
+            {STAT_LABELS[openStat]} by account
+            <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>
+              {" "}
+              — click the card again to hide
+            </span>
+          </h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Account</th>
+                <th>Type</th>
+                <th className="num">{STAT_LABELS[openStat]}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {accounts.data.map((a) => {
+                const v = accountValue(a, openStat);
+                return (
+                  <tr key={a.id}>
+                    <td>
+                      <Link href={`/accounts/${a.id}`}>{a.name}</Link>
+                    </td>
+                    <td>
+                      <span className="badge badge-type">{a.type}</span>
+                    </td>
+                    <td className="num">
+                      {v === null ? (
+                        <span className="muted">no price yet</span>
+                      ) : openStat === "unrealized" || openStat === "realized" ? (
+                        <span
+                          className={v.startsWith("-") ? "neg" : "pos"}
+                        >
+                          {fmtSignedMoney(v)}
+                        </span>
+                      ) : (
+                        fmtMoney(v)
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              <tr>
+                <td colSpan={2}>
+                  <strong>All accounts</strong>
+                </td>
+                <td className="num">
+                  <strong>
+                    {openStat === "unrealized" || openStat === "realized"
+                      ? fmtSignedMoney(statValues[openStat].value)
+                      : fmtMoney(statValues[openStat].value)}
+                  </strong>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="card">
         <h2>Allocation</h2>
@@ -159,11 +280,11 @@ export default function DashboardPage() {
       </div>
 
       <div className="card">
-        <h2>Recent trades</h2>
+        <h2>Recent history</h2>
         {recentTrades.length === 0 ? (
           <EmptyState
-            title="No trades yet."
-            hint="Record your first trade on the Trades page."
+            title="No history yet."
+            hint="Press Add Trade to record your first buy, or deposit cash on the Accounts page."
           />
         ) : (
           <table>
@@ -173,7 +294,7 @@ export default function DashboardPage() {
                 <th>Side</th>
                 <th>Asset</th>
                 <th>Account</th>
-                <th className="num">Quantity</th>
+                <th className="num">Quantity / Amount</th>
                 <th className="num">Price</th>
               </tr>
             </thead>
@@ -187,13 +308,21 @@ export default function DashboardPage() {
                     </span>
                   </td>
                   <td>
-                    <Link href={`/assets/${t.asset.id}`}>{t.asset.symbol}</Link>
+                    {t.asset ? (
+                      <Link href={`/assets/${t.asset.id}`}>{t.asset.symbol}</Link>
+                    ) : (
+                      <span className="muted">Cash</span>
+                    )}
                   </td>
                   <td>
                     <Link href={`/accounts/${t.account.id}`}>{t.account.name}</Link>
                   </td>
-                  <td className="num">{fmtQty(t.quantity)}</td>
-                  <td className="num">{fmtMoney(t.price)}</td>
+                  <td className="num">
+                    {t.asset ? fmtQty(t.quantity) : fmtMoney(t.quantity)}
+                  </td>
+                  <td className="num">
+                    {t.asset ? fmtMoney(t.price) : <span className="muted">—</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>

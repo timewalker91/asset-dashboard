@@ -1,8 +1,8 @@
 import { Prisma } from "@/generated/prisma/client";
+import { Decimal } from "decimal.js";
 import { prisma } from "@/lib/db";
 import {
   replay,
-  toEngineTrade,
   type EngineTrade,
   type ReplayResult,
 } from "@/lib/holdings";
@@ -40,7 +40,18 @@ async function replayPair(
       createdAt: true,
     },
   });
-  const engineTrades = rows.map(toEngineTrade);
+  const engineTrades: EngineTrade[] = [];
+  for (const t of rows) {
+    if (t.side !== "BUY" && t.side !== "SELL") continue;
+    engineTrades.push({
+      id: t.id,
+      side: t.side,
+      quantity: t.quantity,
+      price: t.price,
+      tradeDate: t.tradeDate,
+      createdAt: t.createdAt,
+    });
+  }
   if (candidate) engineTrades.push(candidate);
   return replay(engineTrades);
 }
@@ -85,35 +96,75 @@ export async function createTrade(input: TradeCreateInput): Promise<TradeDTO> {
     return await prisma.$transaction(async (tx) => {
       await lockAccounts(tx, [input.accountId]);
 
-      const [account, asset] = [
-        await tx.account.findUnique({ where: { id: input.accountId } }),
-        await tx.asset.findUnique({ where: { id: input.assetId } }),
-      ];
+      const account = await tx.account.findUnique({
+        where: { id: input.accountId },
+      });
       if (!account) throw new ServiceError(404, "Account not found.");
-      if (!asset) throw new ServiceError(404, "Asset not found.");
 
-      const candidate: EngineTrade = {
-        id: "candidate",
-        side: input.side,
-        quantity: input.quantity,
-        price: input.price,
-        tradeDate: input.tradeDate,
-        createdAt: new Date(),
-      };
-      await assertTimelineValid(tx, input.accountId, input.assetId, candidate);
+      const side = input.side;
+      let assetId: string | null = null;
+      let price = "0";
+
+      if (side === "DEPOSIT" || side === "WITHDRAW") {
+        const amount = new Decimal(input.quantity);
+        if (side === "WITHDRAW" && account.cash.minus(amount).isNegative()) {
+          throw new ServiceError(
+            409,
+            `"${account.name}" only has ${account.cash.toFixed(2)} in cash — can't withdraw ${amount.toFixed(2)}.`,
+          );
+        }
+      } else {
+        if (side !== "BUY" && side !== "SELL") {
+          throw new ServiceError(400, "Invalid side for a security trade.");
+        }
+        if (input.assetId === undefined || input.price === undefined) {
+          throw new ServiceError(
+            400,
+            "A security trade needs an asset and a price per share.",
+          );
+        }
+        const asset = await tx.asset.findUnique({
+          where: { id: input.assetId },
+        });
+        if (!asset) throw new ServiceError(404, "Asset not found.");
+
+        const candidate: EngineTrade = {
+          id: "candidate",
+          side,
+          quantity: input.quantity,
+          price: input.price,
+          tradeDate: input.tradeDate,
+          createdAt: new Date(),
+        };
+        await assertTimelineValid(tx, input.accountId, input.assetId, candidate);
+        assetId = input.assetId;
+        price = input.price;
+      }
 
       const t = await tx.trade.create({
         data: {
           accountId: input.accountId,
-          assetId: input.assetId,
-          side: input.side,
+          assetId,
+          side,
           quantity: input.quantity,
-          price: input.price,
+          price,
           tradeDate: input.tradeDate,
           note: input.note ?? null,
         },
         include: { asset: true, account: true },
       });
+      if (side === "DEPOSIT" || side === "WITHDRAW") {
+        const amount = new Decimal(input.quantity);
+        await tx.account.update({
+          where: { id: input.accountId },
+          data: {
+            cash:
+              side === "DEPOSIT"
+                ? account.cash.plus(amount)
+                : account.cash.minus(amount),
+          },
+        });
+      }
       return toTradeDTO(t);
     });
   } catch (e) {
@@ -130,6 +181,16 @@ export async function updateTrade(
     return await prisma.$transaction(async (tx) => {
       const existing = await tx.trade.findUnique({ where: { id } });
       if (!existing) throw new ServiceError(404, "Trade not found.");
+      if (
+        existing.side === "DEPOSIT" ||
+        existing.side === "WITHDRAW" ||
+        !existing.assetId
+      ) {
+        throw new ServiceError(
+          409,
+          "Deposits and withdrawals are part of the permanent history and can't be edited.",
+        );
+      }
 
       const merged = {
         accountId: input.accountId ?? existing.accountId,
@@ -145,6 +206,13 @@ export async function updateTrade(
               ? null
               : input.note,
       };
+
+      if (merged.side === "DEPOSIT" || merged.side === "WITHDRAW") {
+        throw new ServiceError(
+          409,
+          "Trades can't be converted into deposits or withdrawals.",
+        );
+      }
 
       if (merged.accountId !== existing.accountId) {
         const a = await tx.account.findUnique({
@@ -214,6 +282,16 @@ export async function deleteTrade(id: string): Promise<{ ok: true }> {
     return await prisma.$transaction(async (tx) => {
       const existing = await tx.trade.findUnique({ where: { id } });
       if (!existing) throw new ServiceError(404, "Trade not found.");
+      if (
+        existing.side === "DEPOSIT" ||
+        existing.side === "WITHDRAW" ||
+        !existing.assetId
+      ) {
+        throw new ServiceError(
+          409,
+          "Deposits and withdrawals are part of the permanent history and can't be deleted.",
+        );
+      }
 
       await lockAccounts(tx, [existing.accountId]);
       await assertTimelineValid(

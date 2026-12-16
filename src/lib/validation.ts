@@ -99,12 +99,18 @@ export const tradeDateSchema = z
     return d;
   });
 
-export const tradeCreateSchema = z.object({
+const tradeBaseSchema = z.object({
   accountId: z.string().trim().min(1, "account is required"),
-  assetId: z.string().trim().min(1, "asset is required"),
-  side: z.enum(["BUY", "SELL"]),
+  assetId: z.preprocess(
+    (v) => (v === "" || v === null ? undefined : v),
+    z.string().trim().optional(),
+  ),
+  side: z.enum(["BUY", "SELL", "DEPOSIT", "WITHDRAW"]),
   quantity: positiveDecimal(6),
-  price: positiveDecimal(4),
+  price: z.preprocess(
+    (v) => (v === "" || v === null ? undefined : v),
+    positiveDecimal(4).optional(),
+  ),
   tradeDate: tradeDateSchema,
   note: z
     .string()
@@ -115,7 +121,46 @@ export const tradeCreateSchema = z.object({
     .transform((n) => (n === "" ? null : n)),
 });
 
-export const tradeUpdateSchema = tradeCreateSchema.partial();
+export const tradeCreateSchema = tradeBaseSchema.superRefine((val, ctx) => {
+  if (val.side === "DEPOSIT" || val.side === "WITHDRAW") {
+    if (val.assetId !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["assetId"],
+        message: "deposits and withdrawals don't reference an asset",
+      });
+    }
+    if (val.price !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["price"],
+        message: "deposits and withdrawals don't have a price",
+      });
+    }
+  } else {
+    if (val.assetId === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["assetId"],
+        message: "asset is required",
+      });
+    }
+    if (val.price === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["price"],
+        message: "price is required",
+      });
+    }
+  }
+});
+
+export const tradeUpdateSchema = tradeBaseSchema
+  .partial()
+  .refine((v) => v.side === undefined || v.side !== "WITHDRAW", {
+    path: ["side"],
+    message: "trades can't be changed into withdrawals",
+  });
 
 export type TradeCreateInput = z.output<typeof tradeCreateSchema>;
 export type TradeUpdateInput = z.output<typeof tradeUpdateSchema>;

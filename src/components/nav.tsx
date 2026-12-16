@@ -7,7 +7,7 @@ const items = [
   { href: "/", label: "Dashboard" },
   { href: "/accounts", label: "Accounts" },
   { href: "/assets", label: "Assets" },
-  { href: "/trades", label: "Trades" },
+  { href: "/trades", label: "History" },
 ];
 
 export function NavLinks() {

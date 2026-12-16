@@ -81,6 +81,7 @@ export async function getAssetDetail(id: string): Promise<AssetDetailDTO> {
     { accountName: string; trades: EngineTrade[] }
   >();
   for (const t of asset.trades) {
+    if (t.side !== "BUY" && t.side !== "SELL") continue;
     let g = byAccount.get(t.accountId);
     if (!g) {
       g = { accountName: t.account.name, trades: [] };

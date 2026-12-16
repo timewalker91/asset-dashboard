@@ -128,6 +128,21 @@ main {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 14px 16px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+.stat-clickable {
+  cursor: pointer;
+}
+
+.stat-clickable:hover {
+  border-color: var(--accent, #2456d6);
+}
+
+.stat-open {
+  outline: 2px solid var(--accent, #2456d6);
 }
 
 .stat .stat-label {
@@ -198,6 +213,16 @@ td.num {
 }
 
 .badge-sell {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+.badge-deposit {
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+.badge-withdraw {
   background: var(--red-bg);
   color: var(--red);
 }

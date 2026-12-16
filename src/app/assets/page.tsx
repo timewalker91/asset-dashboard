@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useState } from "react";
-import { Banner, EmptyState, ErrorPage, Field, Spinner } from "@/components/ui";
-import { api, ApiError } from "@/lib/api";
+import { useEffect, useState } from "react";
+import { Banner, EmptyState, ErrorPage, Spinner } from "@/components/ui";
+import { TradeForm } from "@/components/trade-form";
 import { fmtDateTime, fmtMoney } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
-import type { AssetDTO } from "@/types";
+import type { AccountDTO, AssetDTO } from "@/types";
 
 export default function AssetsPage() {
   const {
@@ -15,10 +15,10 @@ export default function AssetsPage() {
     loading,
     refetch,
   } = useApi<AssetDTO[]>("/api/assets");
-  const [editing, setEditing] = useState<AssetDTO | null>(null);
+  const accounts = useApi<AccountDTO[]>("/api/accounts");
+  const [selling, setSelling] = useState<AssetDTO | null>(null);
   const [filter, setFilter] = useState("");
   const [success, setSuccess] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     if (success) {
@@ -26,49 +26,6 @@ export default function AssetsPage() {
       return () => clearTimeout(t);
     }
   }, [success]);
-
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setFormError(null);
-    const f = new FormData(e.currentTarget);
-    const body: Record<string, string> = {
-      symbol: String(f.get("symbol")).trim(),
-      name: String(f.get("name")).trim(),
-    };
-    const price = String(f.get("price")).trim();
-    if (price !== "") body.price = price;
-    try {
-      await api.patch(`/api/assets/${editing!.id}`, body);
-      setSuccess(`${body.symbol.toUpperCase()} saved.`);
-      setEditing(null);
-      await refetch();
-    } catch (err) {
-      setFormError(
-        err instanceof ApiError ? err.message : "Could not reach the server.",
-      );
-    }
-  }
-
-  async function onDelete(a: AssetDTO) {
-    setFormError(null);
-    const trades =
-      a.tradeCount === 1 ? "1 trade" : `${a.tradeCount} trades`;
-    if (
-      !confirm(
-        `Delete ${a.symbol} (${a.name})? Its ${trades} will be deleted too, and your balances will be recalculated.`,
-      )
-    )
-      return;
-    try {
-      await api.del(`/api/assets/${a.id}`);
-      setSuccess(`${a.symbol} deleted.`);
-      await refetch();
-    } catch (err) {
-      setFormError(
-        err instanceof ApiError ? err.message : "Could not reach the server.",
-      );
-    }
-  }
 
   if (loading) return <Spinner label="Loading assets…" />;
   if (error) return <ErrorPage message={error} />;
@@ -88,48 +45,20 @@ export default function AssetsPage() {
       </div>
 
       {success && <Banner kind="success">{success}</Banner>}
-      {formError && <Banner kind="error">{formError}</Banner>}
 
-      {editing && (
-        <div className="card">
-          <h2>Edit {editing.symbol}</h2>
-          <form className="inline-form" onSubmit={onSubmit}>
-            <Field label="Symbol">
-              <input
-                name="symbol"
-                required
-                maxLength={15}
-                defaultValue={editing.symbol}
-              />
-            </Field>
-            <Field label="Name">
-              <input
-                name="name"
-                required
-                maxLength={120}
-                defaultValue={editing.name}
-              />
-            </Field>
-            <Field label="Current price ($) — optional">
-              <input
-                name="price"
-                inputMode="decimal"
-                placeholder="e.g. 123.45"
-                defaultValue={editing.price ?? ""}
-              />
-            </Field>
-            <button className="btn btn-primary" type="submit">
-              Save
-            </button>
-            <button
-              className="btn"
-              type="button"
-              onClick={() => setEditing(null)}
-            >
-              Cancel
-            </button>
-          </form>
-        </div>
+      {selling && accounts.data && (
+        <TradeForm
+          assets={assets!}
+          accounts={accounts.data}
+          initialSide="SELL"
+          initialAssetId={selling.id}
+          onSuccess={(msg) => {
+            setSuccess(msg);
+            setSelling(null);
+            refetch();
+          }}
+          onCancel={() => setSelling(null)}
+        />
       )}
 
       <div className="card">
@@ -180,20 +109,12 @@ export default function AssetsPage() {
                   <td className="num muted">{fmtDateTime(a.priceAsOf)}</td>
                   <td className="num">{a.tradeCount}</td>
                   <td>
-                    <div className="row-actions">
-                      <button
-                        className="btn btn-sm"
-                        onClick={() => setEditing(a)}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        className="btn btn-sm btn-danger"
-                        onClick={() => onDelete(a)}
-                      >
-                        Delete
-                      </button>
-                    </div>
+                    <button
+                      className="btn btn-sm"
+                      onClick={() => setSelling(a)}
+                    >
+                      Sell
+                    </button>
                   </td>
                 </tr>
               ))}

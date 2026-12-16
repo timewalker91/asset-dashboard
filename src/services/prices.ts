@@ -1,5 +1,6 @@
 import { Decimal } from "decimal.js";
 import { prisma } from "@/lib/db";
+import { replay, type EngineTrade } from "@/lib/holdings";
 import { ServiceError } from "@/lib/http";
 
 const FINNHUB_BASE_URL =
@@ -31,12 +32,58 @@ export async function refreshPrices(): Promise<PriceRefreshResult> {
     );
   }
 
-  const assets = await prisma.asset.findMany({
-    select: { id: true, symbol: true },
-    orderBy: { symbol: "asc" },
-  });
+  const [allAssets, trades] = await Promise.all([
+    prisma.asset.findMany({ select: { id: true, symbol: true } }),
+    prisma.trade.findMany({
+      select: {
+        id: true,
+        assetId: true,
+        accountId: true,
+        side: true,
+        quantity: true,
+        price: true,
+        tradeDate: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+
+  // Only refresh assets the user currently holds shares of.
+  const pairs = new Map<string, EngineTrade[]>();
+  for (const t of trades) {
+    if (t.side === "DEPOSIT" || t.side === "WITHDRAW" || !t.assetId) continue;
+    const key = `${t.accountId}:${t.assetId}`;
+    let g = pairs.get(key);
+    if (!g) {
+      g = [];
+      pairs.set(key, g);
+    }
+    g.push({
+      id: t.id,
+      side: t.side,
+      quantity: t.quantity,
+      price: t.price,
+      tradeDate: t.tradeDate,
+      createdAt: t.createdAt,
+    });
+  }
+  const heldIds = new Set<string>();
+  for (const [key, engineTrades] of pairs) {
+    if (!replay(engineTrades).quantity.isZero()) {
+      heldIds.add(key.slice(key.indexOf(":") + 1));
+    }
+  }
+
+  const assets = allAssets
+    .filter((a) => heldIds.has(a.id))
+    .sort((a, b) => a.symbol.localeCompare(b.symbol));
   if (assets.length === 0) {
-    return { updated: 0, failed: [], message: "No assets to refresh." };
+    return {
+      updated: 0,
+      failed: [],
+      message:
+        "You don't currently hold any shares — nothing to refresh. Prices update when you record trades.",
+    };
   }
 
   const failed: { symbol: string; reason: string }[] = [];

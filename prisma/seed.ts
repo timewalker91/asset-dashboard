@@ -387,10 +387,12 @@ const extraAssets: ReadonlyArray<[string, string, string]> = [
   ["ZTS", "Zoetis Inc.", "172.62"],
 ];
 
-// [accountName, symbol, side, quantity, price, daysAgo, note?]
+// [accountName, symbol|null, side, quantity, price, daysAgo, note?]
+// symbol null = a cash movement (deposit/withdrawal); quantity is the amount.
 const trades: ReadonlyArray<
-  [string, string, "BUY" | "SELL", string, string, number, string?]
+  [string, string | null, "BUY" | "SELL" | "DEPOSIT" | "WITHDRAW", string, string, number, string?]
 > = [
+  ["Fidelity Brokerage", null, "DEPOSIT", "2500", "0", 500, "initial funding"],
   ["Fidelity Brokerage", "AAPL", "BUY", "10", "175.33", 400],
   ["Fidelity Brokerage", "AAPL", "BUY", "5", "189.77", 320, "dipped on earnings"],
   ["Fidelity Brokerage", "AAPL", "SELL", "3", "205.10", 210, "trimmed"],
@@ -406,6 +408,7 @@ const trades: ReadonlyArray<
   ["Vanguard IRA", "NVDA", "BUY", "5.5", "124.88", 200],
   ["Vanguard IRA", "SCHD", "BUY", "30", "77.35", 390],
   ["Vanguard IRA", "SCHD", "SELL", "10", "81.02", 60, "rebalance"],
+  ["Vanguard IRA", null, "WITHDRAW", "500", "0", 30, "advisory fee"],
 ];
 
 async function main(): Promise<void> {
@@ -443,18 +446,19 @@ async function main(): Promise<void> {
   );
 
   await prisma.$transaction(
-    trades.map(([accountName, symbol, side, quantity, price, daysAgo, note]) =>
-      prisma.trade.create({
-        data: {
-          accountId: accountIds.get(accountName)!,
-          assetId: assetIds.get(symbol)!,
-          side,
-          quantity,
-          price,
-          tradeDate: day(daysAgo),
-          note: note ?? null,
-        },
-      }),
+    trades.map(
+      ([accountName, symbol, side, quantity, price, daysAgo, note]) =>
+        prisma.trade.create({
+          data: {
+            accountId: accountIds.get(accountName)!,
+            assetId: symbol ? assetIds.get(symbol)! : null,
+            side,
+            quantity,
+            price: symbol ? price : "0",
+            tradeDate: day(daysAgo),
+            note: note ?? null,
+          },
+        }),
     ),
   );
   console.log(`Seeded ${trades.length} trades.`);

@@ -1,5 +1,5 @@
 export type AccountType = "BROKERAGE" | "IRA";
-export type TradeSide = "BUY" | "SELL";
+export type TradeSide = "BUY" | "SELL" | "DEPOSIT" | "WITHDRAW";
 
 export interface AccountDTO {
   id: string;
@@ -9,6 +9,8 @@ export interface AccountDTO {
   tradeCount: number;
   positionsValue: string;
   marketValue: string;
+  unrealized: string | null;
+  realized: string;
 }
 
 export interface AssetDTO {
@@ -27,7 +29,7 @@ export interface TradeDTO {
   price: string;
   tradeDate: string;
   note: string | null;
-  asset: { id: string; symbol: string; name: string };
+  asset: { id: string; symbol: string; name: string } | null;
   account: { id: string; name: string };
   createdAt: string;
 }

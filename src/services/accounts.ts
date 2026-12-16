@@ -1,7 +1,7 @@
 import { Prisma } from "@/generated/prisma/client";
 import { Decimal } from "decimal.js";
 import { prisma } from "@/lib/db";
-import { replay, toEngineTrade, type EngineTrade } from "@/lib/holdings";
+import { replay, type EngineTrade } from "@/lib/holdings";
 import { ServiceError } from "@/lib/http";
 import type {
   AccountCreateInput,
@@ -16,6 +16,8 @@ export interface AccountDTO {
   tradeCount: number;
   positionsValue: string;
   marketValue: string;
+  unrealized: string | null;
+  realized: string;
 }
 
 export interface HoldingRowDTO {
@@ -33,12 +35,12 @@ export interface HoldingRowDTO {
 
 export interface TradeDTO {
   id: string;
-  side: "BUY" | "SELL";
+  side: "BUY" | "SELL" | "DEPOSIT" | "WITHDRAW";
   quantity: string;
   price: string;
   tradeDate: string;
   note: string | null;
-  asset: { id: string; symbol: string; name: string };
+  asset: { id: string; symbol: string; name: string } | null;
   account: { id: string; name: string };
   createdAt: string;
 }
@@ -53,13 +55,13 @@ const s = (d: Decimal | null): string | null => (d === null ? null : d.toString(
 
 export function toTradeDTO(t: {
   id: string;
-  side: "BUY" | "SELL";
+  side: "BUY" | "SELL" | "DEPOSIT" | "WITHDRAW";
   quantity: { toString(): string };
   price: { toString(): string };
   tradeDate: Date;
   note: string | null;
   createdAt: Date;
-  asset: { id: string; symbol: string; name: string };
+  asset: { id: string; symbol: string; name: string } | null;
   account: { id: string; name: string };
 }): TradeDTO {
   return {
@@ -69,7 +71,9 @@ export function toTradeDTO(t: {
     price: t.price.toString(),
     tradeDate: t.tradeDate.toISOString().slice(0, 10),
     note: t.note,
-    asset: t.asset,
+    asset: t.asset
+      ? { id: t.asset.id, symbol: t.asset.symbol, name: t.asset.name }
+      : null,
     account: t.account,
     createdAt: t.createdAt.toISOString(),
   };
@@ -141,37 +145,59 @@ export async function listAccounts(): Promise<AccountDTO[]> {
 
 type AccountTradeRow = {
   id: string;
-  assetId: string;
-  side: "BUY" | "SELL";
+  assetId: string | null;
+  side: "BUY" | "SELL" | "DEPOSIT" | "WITHDRAW";
   quantity: Decimal;
   price: Decimal;
   tradeDate: Date;
   createdAt: Date;
-  asset: { price: Decimal | null };
+  asset: { price: Decimal | null } | null;
 };
 
-function positionsValue(trades: AccountTradeRow[]): Decimal {
+function accountPositionTotals(trades: AccountTradeRow[]): {
+  positionsValue: Decimal;
+  unrealized: Decimal | null;
+  realized: Decimal;
+} {
   const groups = new Map<
     string,
     { price: Decimal | null; trades: EngineTrade[] }
   >();
   for (const t of trades) {
+    if (t.side === "DEPOSIT" || t.side === "WITHDRAW" || !t.assetId) continue;
     let g = groups.get(t.assetId);
     if (!g) {
-      g = { price: t.asset.price, trades: [] };
+      g = { price: t.asset?.price ?? null, trades: [] };
       groups.set(t.assetId, g);
     }
-    g.trades.push(toEngineTrade(t));
+    g.trades.push({
+      id: t.id,
+      side: t.side,
+      quantity: t.quantity,
+      price: t.price,
+      tradeDate: t.tradeDate,
+      createdAt: t.createdAt,
+    });
   }
-  let total = new Decimal(0);
+  let positionsValue = new Decimal(0);
+  let unrealized: Decimal | null = new Decimal(0);
+  let realized = new Decimal(0);
   for (const g of groups.values()) {
-    if (g.price === null) continue;
     const r = replay(g.trades);
+    realized = realized.plus(r.realized);
+    if (g.price === null) {
+      if (!r.quantity.isZero()) unrealized = null;
+      continue;
+    }
     if (!r.quantity.isZero()) {
-      total = total.plus(r.quantity.times(g.price));
+      const value = r.quantity.times(g.price);
+      positionsValue = positionsValue.plus(value);
+      if (unrealized !== null) {
+        unrealized = unrealized.plus(value.minus(r.costBasis));
+      }
     }
   }
-  return total;
+  return { positionsValue, unrealized, realized };
 }
 
 function toAccountDTO(a: {
@@ -182,15 +208,18 @@ function toAccountDTO(a: {
   _count: { trades: number };
   trades: AccountTradeRow[];
 }): AccountDTO {
-  const positions = positionsValue(a.trades);
+  const { positionsValue, unrealized, realized } =
+    accountPositionTotals(a.trades);
   return {
     id: a.id,
     name: a.name,
     type: a.type,
     cash: a.cash.toString(),
     tradeCount: a._count.trades,
-    positionsValue: positions.toString(),
-    marketValue: a.cash.plus(positions).toString(),
+    positionsValue: positionsValue.toString(),
+    marketValue: a.cash.plus(positionsValue).toString(),
+    unrealized: unrealized === null ? null : unrealized.toString(),
+    realized: realized.toString(),
   };
 }
 
@@ -217,6 +246,8 @@ export async function getAccountDetail(id: string): Promise<AccountDetailDTO> {
     }
   >();
   for (const t of account.trades) {
+    if (t.side === "DEPOSIT" || t.side === "WITHDRAW" || !t.assetId || !t.asset)
+      continue;
     let g = byAsset.get(t.assetId);
     if (!g) {
       g = {
@@ -230,7 +261,14 @@ export async function getAccountDetail(id: string): Promise<AccountDetailDTO> {
       };
       byAsset.set(t.assetId, g);
     }
-    g.trades.push(toEngineTrade(t));
+    g.trades.push({
+      id: t.id,
+      side: t.side,
+      quantity: t.quantity,
+      price: t.price,
+      tradeDate: t.tradeDate,
+      createdAt: t.createdAt,
+    });
   }
 
   const holdings = [...byAsset.values()].map((g) =>
@@ -240,6 +278,22 @@ export async function getAccountDetail(id: string): Promise<AccountDetailDTO> {
 
   const positions = holdings.reduce(
     (sum, h) => (h.value === null ? sum : sum.plus(new Decimal(h.value))),
+    new Decimal(0),
+  );
+  const hasUnknownPrice = holdings.some(
+    (h) => h.price === null && !new Decimal(h.quantity).isZero(),
+  );
+  const unrealized = holdings.reduce(
+    (sum, h) =>
+      h.unrealized === null
+        ? sum
+        : sum === null
+          ? null
+          : sum.plus(new Decimal(h.unrealized)),
+    new Decimal(0) as Decimal | null,
+  );
+  const realized = holdings.reduce(
+    (sum, h) => sum.plus(new Decimal(h.realized)),
     new Decimal(0),
   );
 
@@ -252,6 +306,8 @@ export async function getAccountDetail(id: string): Promise<AccountDetailDTO> {
       tradeCount: account.trades.length,
       positionsValue: positions.toString(),
       marketValue: account.cash.plus(positions).toString(),
+      unrealized: hasUnknownPrice ? null : unrealized!.toString(),
+      realized: realized.toString(),
     },
     holdings,
     trades: account.trades.map(toTradeDTO),

@@ -159,10 +159,22 @@ function AccountDetailView() {
                     </span>
                   </td>
                   <td>
-                    <Link href={`/assets/${t.asset.id}`}>{t.asset.symbol}</Link>
+                    {t.asset ? (
+                      <Link href={`/assets/${t.asset.id}`}>{t.asset.symbol}</Link>
+                    ) : (
+                      <span className="muted">Cash</span>
+                    )}
                   </td>
-                  <td className="num">{fmtQty(t.quantity)}</td>
-                  <td className="num">{fmtMoney(t.price)}</td>
+                  <td className="num">
+                    {t.asset ? fmtQty(t.quantity) : fmtMoney(t.quantity)}
+                  </td>
+                  <td className="num">
+                    {t.asset ? (
+                      fmtMoney(t.price)
+                    ) : (
+                      <span className="muted">—</span>
+                    )}
+                  </td>
                   <td className="muted">{t.note ?? ""}</td>
                 </tr>
               ))}
