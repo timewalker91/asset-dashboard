@@ -255,19 +255,27 @@ export async function updateTrade(
         throw new ServiceError(404, "Account not found.");
       }
 
-      const oldCashAfterUndo = oldAccount.cash.minus(oldEffect);
-      if (oldCashAfterUndo.isNegative()) {
-        throw new ServiceError(
-          409,
-          `Removing this trade would take "${oldAccount.name}" below zero cash (${oldCashAfterUndo.toFixed(2)}).`,
-        );
-      }
       if (newAccount) {
+        const oldCashAfterUndo = oldAccount.cash.minus(oldEffect);
+        if (oldCashAfterUndo.isNegative()) {
+          throw new ServiceError(
+            409,
+            `Removing this trade would take "${oldAccount.name}" below zero cash (${oldCashAfterUndo.toFixed(2)}).`,
+          );
+        }
         const newCashAfterApply = newAccount.cash.plus(newEffect);
         if (newCashAfterApply.isNegative()) {
           throw new ServiceError(
             409,
             `"${newAccount.name}" doesn't have enough cash for this change — it has ${newAccount.cash.toFixed(2)}, it would need ${newEffect.negated().toFixed(2)}.`,
+          );
+        }
+      } else {
+        const finalCash = oldAccount.cash.minus(oldEffect).plus(newEffect);
+        if (finalCash.isNegative()) {
+          throw new ServiceError(
+            409,
+            `"${oldAccount.name}" doesn't have enough cash for this change — it would end at ${finalCash.toFixed(2)}.`,
           );
         }
       }
@@ -328,7 +336,7 @@ export async function updateTrade(
       } else {
         await tx.account.update({
           where: { id: existing.accountId },
-          data: { cash: oldCashAfterUndo },
+          data: { cash: oldAccount.cash.minus(oldEffect) },
         });
         await tx.account.update({
           where: { id: merged.accountId },
