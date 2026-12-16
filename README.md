@@ -5,6 +5,13 @@ account and an IRA. Record your trades and cash balances in one place and
 review what you own, what it's worth, and how it's doing. **It only records
 and reviews** — no broker connections, no order placement, US dollars only.
 
+**Who it's for:** someone with US stocks and ETFs split across a taxable
+brokerage account and an IRA who wants one place to keep a personal ledger of
+trades and cash. Broker sites show each account in isolation; spreadsheets
+drift from reality. Use it to log every buy and sell, keep prices roughly
+current, and answer "what do I own, what is it worth, and how is it doing?"
+across all accounts at once.
+
 Holdings are **never stored**. They are calculated from your trades using the
 average-cost method, so the trade list is the single source of truth and
 nothing can drift. Cash balances are entered and updated by hand (trades do
@@ -46,6 +53,7 @@ npm run db:up && npm run db:migrate && npm run db:seed
 ### Run everything in Docker
 
 ```bash
+cp .env.example .env          # compose reads POSTGRES_* from here — required
 docker compose up -d --build                     # db + migrations + app on 127.0.0.1:3000
 docker compose --profile seed up seed            # optional: load demo data (idempotent)
 ```
@@ -68,6 +76,53 @@ working with the last known prices and shows a clear message (per-symbol
 failures are reported). Free-tier quotes are delayed ~15 minutes. Symbols
 must be US stocks/ETFs; unknown symbols come back as "no data".
 
+## Main workflows
+
+### Record a trade
+
+1. Go to **Trades** and press **Record trade**.
+2. Pick the account and asset, choose **Buy** or **Sell**, enter quantity
+   (fractional shares OK, e.g. `0.5`), price per share, the trade date, and an
+   optional note.
+3. Press **Record trade** — a green banner confirms and the trade appears in
+   the list.
+4. To fix a mistake, use **Edit** on the trade row, or **Delete** it; both
+   re-check the whole timeline, so an edit that would leave any account
+   holding a negative number of shares is refused with a clear message.
+
+### Review the portfolio
+
+1. The **Dashboard** shows total value (cash + positions), the allocation bar
+   (per asset and cash), unrealized and realized P/L, and your 8 most recent
+   trades.
+2. Click an **asset** for its detail page (what each account holds, current
+   price and when it was set, its trade history), or an **account** for its
+   detail page (cash, holdings, trade history).
+
+### Manage accounts
+
+1. Go to **Accounts** and press **Add account**; choose a name and type
+   (BROKERAGE or IRA — a label only).
+2. Edit the name or type with **Edit**; set the cash balance with **Edit
+   cash** on the account row.
+3. Delete is only offered for accounts with no trades.
+
+### Manage assets
+
+1. Go to **Assets** and press **Add asset**; enter the symbol (US stocks and
+   ETFs) and a name.
+2. **Edit** an asset's name, or set its price by hand from the asset's detail
+   page.
+3. Delete is only offered for assets with no trades.
+
+### Refresh prices
+
+1. On the **Dashboard** press **Refresh prices** — the server fetches current
+   quotes from Finnhub and stamps each price with the time it was fetched.
+2. A banner reports how many prices were updated; symbols Finnhub has no data
+   for are listed individually. Without an API key you get a clear message and
+   the app keeps working with the last known prices.
+
 ## Business rules
 
 - A **sell can't exceed** what that account held at that point in time. Every
@@ -85,13 +140,42 @@ must be US stocks/ETFs; unknown symbols come back as "no data".
 
 ## Architecture
 
+**The problem it solves:** a person with stocks and ETFs spread across a
+taxable brokerage account and an IRA has no single, trustworthy view of what
+they own — broker sites show each account in isolation, and a spreadsheet has
+to be maintained by hand and quietly drifts from the truth. Asset Dashboard
+keeps one local ledger of trades and cash and derives everything else
+(holdings, average cost, value, P/L) from that ledger on demand, so the view
+can't disagree with the data.
+
+**The main workflows** map directly onto the pages: *record* (trades, cash by
+hand), *keep current* (prices via Finnhub or by hand), and *review*
+(dashboard totals, allocation and P/L, then account and asset detail pages).
+
+**How the models relate:** `Account` and `Asset` are independent things, and
+`Trade` is the bridge between them — each trade links exactly one account to
+one asset with a side (BUY/SELL), quantity, price and date. Nothing derived is
+stored: holdings, average cost, value and P/L are computed from the trade
+history every time they're asked for.
+
+**How data moves from page to database and back:** a page (a React client
+component) calls a small fetch helper (`src/lib/api.ts`) which hits an API
+route handler under `src/app/api/**`. The handler validates the input with a
+zod schema (`src/lib/validation.ts`), then calls a service in
+`src/services/*`, which enforces the business rules and runs the Prisma query
+against Postgres. The service derives holdings and P/L with the pure engine in
+`src/lib/holdings.ts` and returns the numbers; the handler turns them into
+JSON, the page re-renders, and the UI never touches the database directly.
+
 ```
 Browser (React client components — src/app/*)
    │  fetch JSON (src/lib/api.ts)
    ▼
-API route handlers (src/app/api/**)          ← the ONLY routes into the DB
+API route handlers (src/app/api/**)          ← the ONLY routes into the DB;
+   │                                            validate input with zod (src/lib/validation.ts)
    ▼
-Services (src/services/*) — validation (zod), business rules, error mapping
+Services (src/services/*) — business rules, Prisma queries
+   │   (business-rule errors thrown as ServiceError, mapped to HTTP in src/lib/http.ts)
    ├── Holdings engine (src/lib/holdings.ts) — pure functions: average cost,
    │   realized/unrealized P/L, "never below zero" timeline checks
    └── Prisma client (src/lib/db.ts, @prisma/adapter-pg)
@@ -204,6 +288,21 @@ flowchart TB
 - **Holdings, average cost, P/L** — derived on every read by
   `src/lib/holdings.ts`; nothing derived is ever stored.
 
+## Environment variables
+
+Copy `.env.example` to `.env` and fill it in. `.env` is git-ignored — never
+commit real values. All example values below are safe placeholders for local
+development.
+
+| Variable | Required | Example value | Used for |
+|---|---|---|---|
+| `DATABASE_URL` | Yes | `postgresql://dashboard:dashboard@localhost:5432/asset_dashboard` | Prisma's connection string (local dev + migrations). Inside Docker, compose overrides it with `db:5432`. |
+| `POSTGRES_USER` | Yes (Docker) | `dashboard` | Postgres container's superuser name (must match the user in `DATABASE_URL`). |
+| `POSTGRES_PASSWORD` | Yes (Docker) | `dashboard` | Postgres container's password (local-only placeholder — change it if you expose the port). |
+| `POSTGRES_DB` | Yes (Docker) | `asset_dashboard` | Database name created on first start (must match `DATABASE_URL`). |
+| `FINNHUB_API_KEY` | No | `YOUR_FINNHUB_KEY` | Enables **Refresh prices**; free key at finnhub.io. Left empty, the app works with hand-entered prices. |
+| `FINNHUB_BASE_URL` | No | `http://localhost:4599/quote` | Dev/testing only: points the quote fetcher at another endpoint (e.g. a local mock). Leave unset. |
+
 ## Development scripts
 
 | Command | What it does |
@@ -223,3 +322,8 @@ empty.
 
 Recording and reviewing only. No broker connections, no automatic cash
 movements, US dollars only, single user (no auth).
+
+## Development process
+
+All development was done with Viber under my direction, and I used Claude to
+help me plan and review Viber's output.
