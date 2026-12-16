@@ -114,6 +114,7 @@ export default function AssetsPage() {
                 <th>Symbol</th>
                 <th>Name</th>
                 <th className="num">Held</th>
+                <th className="num">Market Value</th>
                 <th className="num">Price</th>
                 <th className="num">Price as of</th>
                 <th className="num">Trades</th>
@@ -130,6 +131,15 @@ export default function AssetsPage() {
                   <td className="num">
                     {a.heldQuantity !== "0" ? (
                       fmtQty(a.heldQuantity)
+                    ) : (
+                      <span className="muted">—</span>
+                    )}
+                  </td>
+                  <td className="num">
+                    {a.heldQuantity !== "0" && a.price !== null ? (
+                      fmtMoney(
+                        new Decimal(a.heldQuantity).times(a.price).toString(),
+                      )
                     ) : (
                       <span className="muted">—</span>
                     )}
