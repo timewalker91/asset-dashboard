@@ -16,6 +16,8 @@ export default function AccountsPage() {
   const assets = useApi<AssetDTO[]>("/api/assets");
   const [showForm, setShowForm] = useState(false);
   const [recordFor, setRecordFor] = useState<AccountDTO | null>(null);
+  const [recordLoop, setRecordLoop] = useState(false);
+  const [formNonce, setFormNonce] = useState(0);
   const [cashMove, setCashMove] = useState<{
     account: AccountDTO;
     side: "DEPOSIT" | "WITHDRAW";
@@ -110,6 +112,7 @@ export default function AccountsPage() {
                 setShowForm(false);
                 await refetch();
                 if (confirm(`Record trades in "${created.name}" now?`)) {
+                  setRecordLoop(true);
                   setRecordFor(created);
                 }
               } catch (err) {
@@ -146,16 +149,29 @@ export default function AccountsPage() {
 
       {recordFor && assets.data && (
         <TradeForm
+          key={formNonce}
           assets={assets.data}
           accounts={[recordFor]}
           initialAccountId={recordFor.id}
           lockAccount
           onSuccess={(msg) => {
             setSuccess(msg);
-            setRecordFor(null);
             refetch();
+            if (
+              recordLoop &&
+              recordFor &&
+              confirm(`Record another asset in "${recordFor.name}"?`)
+            ) {
+              setFormNonce((n) => n + 1);
+            } else {
+              setRecordFor(null);
+              setRecordLoop(false);
+            }
           }}
-          onCancel={() => setRecordFor(null)}
+          onCancel={() => {
+            setRecordFor(null);
+            setRecordLoop(false);
+          }}
         />
       )}
 
@@ -231,7 +247,10 @@ export default function AccountsPage() {
                     <div className="row-actions">
                       <button
                         className="btn btn-sm"
-                        onClick={() => setRecordFor(a)}
+                        onClick={() => {
+                          setRecordLoop(false);
+                          setRecordFor(a);
+                        }}
                       >
                         Record
                       </button>

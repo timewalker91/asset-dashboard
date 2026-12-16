@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { Decimal } from "decimal.js";
 import { Banner, EmptyState, ErrorPage, Spinner } from "@/components/ui";
 import { TradeForm } from "@/components/trade-form";
 import { fmtDateTime, fmtMoney, fmtQty } from "@/lib/format";
@@ -37,6 +38,16 @@ export default function AssetsPage() {
     return a.symbol.localeCompare(b.symbol);
   });
 
+  let totalValue = new Decimal(0);
+  let heldCount = 0;
+  let unknownPrice = 0;
+  for (const a of assets!) {
+    if (a.heldQuantity === "0") continue;
+    heldCount++;
+    if (a.price === null) unknownPrice++;
+    else totalValue = totalValue.plus(new Decimal(a.heldQuantity).times(a.price));
+  }
+
   return (
     <>
       <div className="page-head">
@@ -61,6 +72,17 @@ export default function AssetsPage() {
       )}
 
       <div className="card">
+        <p style={{ margin: "0 0 12px" }}>
+          <strong>{fmtMoney(totalValue.toString())}</strong> total market value
+          across {heldCount === 1 ? "1 held asset" : `${heldCount} held assets`}.
+          {unknownPrice > 0 && (
+            <span className="muted">
+              {" "}
+              {unknownPrice} held {unknownPrice === 1 ? "asset has" : "assets have"} no
+              price yet and {unknownPrice === 1 ? "is" : "are"} not counted.
+            </span>
+          )}
+        </p>
         <div style={{ marginBottom: 12 }}>
           <input
             type="search"

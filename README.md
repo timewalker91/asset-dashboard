@@ -107,7 +107,10 @@ back as "no data".
    name and type (BROKERAGE or IRA — a label only) and a starting **Market
    Value**, which is deposited as the account's cash.
 2. After adding, the app asks whether to record trades in the new account
-   right away; each row also has a **Record** button for that.
+   right away; each row also has a **Record** button for that. In the
+   add-account flow, after every recorded trade it asks again — "Record
+   another asset?" — until you decline, so you can enter a whole portfolio
+   in one go.
 3. **Deposit** adds cash to an account; **Withdraw** takes cash out (it can't
    overdraw — the balance can't go below zero). Both are recorded as
    DEPOSIT/WITHDRAW rows in the History page, with an optional note.
@@ -131,7 +134,10 @@ back as "no data".
 
 1. Go to **Assets** and **search by symbol or name** — the catalog ships with
    362 US stocks and ETFs, and the box matches anything containing the
-   letters you type.
+   letters you type. Assets you currently hold are pinned to the top of the
+   list with a **Held** column, and the card shows the **total market
+   value** of everything you hold (assets without a price are listed but
+   not counted).
 2. Set an asset's price by hand from the asset's detail page, or use
    **Refresh Prices** on the Dashboard for live quotes of what you hold.
 3. **Sell** opens the trade form pre-set to SELL for that asset.
