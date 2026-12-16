@@ -1,36 +1,35 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import { Banner, EmptyState, ErrorPage, Field, Spinner } from "@/components/ui";
+import { TradeForm } from "@/components/trade-form";
 import { api, ApiError } from "@/lib/api";
 import { fmtMoney } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
-import type { AccountDTO, TradeSide } from "@/types";
+import type { AccountDTO, AssetDTO } from "@/types";
 
 export default function AccountsPage() {
   const { data: accounts, error, loading, refetch } = useApi<AccountDTO[]>(
     "/api/accounts",
   );
+  const assets = useApi<AssetDTO[]>("/api/assets");
+  const [showForm, setShowForm] = useState(false);
+  const [recordFor, setRecordFor] = useState<AccountDTO | null>(null);
   const [cashMove, setCashMove] = useState<{
     account: AccountDTO;
-    side: Extract<TradeSide, "DEPOSIT" | "WITHDRAW">;
+    side: "DEPOSIT" | "WITHDRAW";
   } | null>(null);
-  const [showForm, setShowForm] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (success) {
-      const t = setTimeout(() => setSuccess(null), 4000);
-      return () => clearTimeout(t);
-    }
-  }, [success]);
-
-  async function onCashMove(e: FormEvent<HTMLFormElement>) {
+  async function onCashMove(
+    e: FormEvent<HTMLFormElement>,
+    account: AccountDTO,
+    side: "DEPOSIT" | "WITHDRAW",
+  ) {
     e.preventDefault();
     setFormError(null);
-    if (!cashMove) return;
     const f = new FormData(e.currentTarget);
     const amount = String(f.get("amount")).trim();
     const note = String(f.get("note") ?? "").trim();
@@ -38,14 +37,14 @@ export default function AccountsPage() {
     const tradeDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     try {
       await api.post("/api/trades", {
-        accountId: cashMove.account.id,
-        side: cashMove.side,
+        accountId: account.id,
+        side,
         quantity: amount,
         tradeDate,
         note: note || undefined,
       });
       setSuccess(
-        `${cashMove.side === "DEPOSIT" ? "Deposited" : "Withdrew"} $${amount} ${cashMove.side === "DEPOSIT" ? "to" : "from"} "${cashMove.account.name}".`,
+        `${side === "DEPOSIT" ? "Deposited" : "Withdrew"} $${amount} ${side === "DEPOSIT" ? "to" : "from"} ${account.name}.`,
       );
       setCashMove(null);
       await refetch();
@@ -83,13 +82,13 @@ export default function AccountsPage() {
     <>
       <div className="page-head">
         <h1>Accounts</h1>
-        <button className="btn btn-primary" onClick={() => setShowForm((v) => !v)}>
-          {showForm ? "Close" : "Add account"}
+        <button className="btn btn-primary" onClick={() => setShowForm(true)}>
+          Add Account
         </button>
       </div>
 
-      {success && <Banner kind="success">{success}</Banner>}
-      {formError && <Banner kind="error">{formError}</Banner>}
+      {success && <Banner kind="success" onClose={() => setSuccess(null)}>{success}</Banner>}
+      {formError && <Banner kind="error" onClose={() => setFormError(null)}>{formError}</Banner>}
 
       {showForm && (
         <div className="card">
@@ -103,13 +102,16 @@ export default function AccountsPage() {
               const body = {
                 name: String(f.get("name")).trim(),
                 type: f.get("type"),
-                cash: String(f.get("cash")).trim(),
+                cash: String(f.get("marketValue")).trim(),
               };
               try {
-                await api.post("/api/accounts", body);
-                setSuccess(`Account "${body.name}" created.`);
+                const created = await api.post<AccountDTO>("/api/accounts", body);
+                setSuccess(`Account "${created.name}" added.`);
                 setShowForm(false);
                 await refetch();
+                if (confirm(`Record trades in "${created.name}" now?`)) {
+                  setRecordFor(created);
+                }
               } catch (err) {
                 setFormError(
                   err instanceof ApiError
@@ -128,21 +130,33 @@ export default function AccountsPage() {
                 <option value="IRA">IRA</option>
               </select>
             </Field>
-            <Field label="Cash balance ($)">
-              <input name="cash" inputMode="decimal" placeholder="0.00" />
+            <Field label="Market Value ($)">
+              <input
+                name="marketValue"
+                inputMode="decimal"
+                placeholder="0.00"
+              />
             </Field>
             <button className="btn btn-primary" type="submit">
-              Create
-            </button>
-            <button
-              className="btn"
-              type="button"
-              onClick={() => setShowForm(false)}
-            >
-              Cancel
+              Add
             </button>
           </form>
         </div>
+      )}
+
+      {recordFor && assets.data && (
+        <TradeForm
+          assets={assets.data}
+          accounts={[recordFor]}
+          initialAccountId={recordFor.id}
+          lockAccount
+          onSuccess={(msg) => {
+            setSuccess(msg);
+            setRecordFor(null);
+            refetch();
+          }}
+          onCancel={() => setRecordFor(null)}
+        />
       )}
 
       {cashMove && (
@@ -151,7 +165,10 @@ export default function AccountsPage() {
             {cashMove.side === "DEPOSIT" ? "Deposit to" : "Withdraw from"}{" "}
             {`"${cashMove.account.name}"`}
           </h2>
-          <form className="inline-form" onSubmit={onCashMove}>
+          <form
+            className="inline-form"
+            onSubmit={(e) => onCashMove(e, cashMove.account, cashMove.side)}
+          >
             <Field label="Amount ($)">
               <input
                 name="amount"
@@ -212,6 +229,12 @@ export default function AccountsPage() {
                   <td className="num">{a.tradeCount}</td>
                   <td>
                     <div className="row-actions">
+                      <button
+                        className="btn btn-sm"
+                        onClick={() => setRecordFor(a)}
+                      >
+                        Record
+                      </button>
                       <button
                         className="btn btn-sm"
                         onClick={() => {

@@ -85,7 +85,8 @@ back as "no data".
 
 ### Record a trade
 
-1. Press **Add Trade** on the Dashboard — the record form opens right there.
+1. Press **Record Trade** on the Dashboard — the record form opens right
+   there (the button always says Record Trade; close the form with Cancel).
 2. Pick the account, then **search for the asset by typing letters** — the
    box matches every catalog symbol containing them (e.g. "AA" offers AAPL,
    and name matches like FICO/"Fair Isaac"). Choose **Buy** or **Sell**,
@@ -93,18 +94,24 @@ back as "no data".
    trade date (pre-filled with today, in your local time zone), and an
    optional note.
 3. The **Assets** page has a **Sell** button per row that opens the same form
-   pre-set to SELL for that asset.
+   pre-set to SELL for that asset, and each account row on the **Accounts**
+   page has a **Record** button that opens it for that account.
 4. Every page recalculates from the database the moment you open it —
    Dashboard, Accounts and Assets always reflect the newest trade.
+5. A buy moves cash out of the account (refused if it can't cover it); a
+   sell moves the proceeds in.
 
 ### Manage accounts
 
-1. Go to **Accounts** and press **Add account**; choose a name and type
-   (BROKERAGE or IRA — a label only).
-2. **Deposit** adds cash to an account; **Withdraw** takes cash out (it can't
+1. Go to **Accounts** and press **Add Account** (always visible); choose a
+   name and type (BROKERAGE or IRA — a label only) and a starting **Market
+   Value**, which is deposited as the account's cash.
+2. After adding, the app asks whether to record trades in the new account
+   right away; each row also has a **Record** button for that.
+3. **Deposit** adds cash to an account; **Withdraw** takes cash out (it can't
    overdraw — the balance can't go below zero). Both are recorded as
    DEPOSIT/WITHDRAW rows in the History page, with an optional note.
-3. **Delete** removes the account *and* its trades. Because holdings and P/L
+4. **Delete** removes the account *and* its trades. Because holdings and P/L
    are always recalculated from the remaining trades, every total (that
    account's, and the dashboard's) stays consistent automatically.
 
@@ -123,7 +130,7 @@ back as "no data".
 ### Manage assets
 
 1. Go to **Assets** and **search by symbol or name** — the catalog ships with
-   200+ US stocks and ETFs, and the box matches anything containing the
+   362 US stocks and ETFs, and the box matches anything containing the
    letters you type.
 2. Set an asset's price by hand from the asset's detail page, or use
    **Refresh Prices** on the Dashboard for live quotes of what you hold.
@@ -135,6 +142,11 @@ back as "no data".
   trade create, edit and delete replays the full chronological timeline
   (ordered by trade date, then creation time, then id) and is refused with
   HTTP 409 if any holding would drop below zero at any point.
+- **Buys and sells move cash.** A BUY takes quantity × price out of the
+  account's cash and is refused (HTTP 409) if the account doesn't have
+  enough; a SELL adds the proceeds. Editing or deleting a trade undoes the
+  old cash effect and applies the new one in the same transaction, and the
+  change is refused if cash would end up below zero.
 - **Deposits and withdrawals are cash movements**, recorded as DEPOSIT /
   WITHDRAW rows in the same history (no asset attached; the amount is stored
   in the quantity column). A deposit increases the account's cash, a
@@ -145,8 +157,8 @@ back as "no data".
   cascades them), and every derived number — holdings, balances, P/L,
   allocation — is recalculated from the trades that remain, so nothing has to
   be "fixed up" by hand.
-- **Cash can't be negative.** It only changes through deposits and
-  withdrawals, which are recorded like trades.
+- **Cash can't be negative** and changes only through deposits, withdrawals,
+  buys and sells — there is no other way to set it.
 - **Trade dates can't be in the future.**
 - Account type (BROKERAGE/IRA) is a label only — the math is identical.
 - Realized P/L is computed per account+asset pair (like a brokerage would),
@@ -297,9 +309,10 @@ flowchart TB
 ## Data model (summary)
 
 - **Account** — `name` (unique), `type` (BROKERAGE or IRA, label only),
-  `cash` (Decimal 18,2, ≥ 0; changed by deposits and withdrawals).
+  `cash` (Decimal 18,2, ≥ 0; changes only through deposits, withdrawals,
+  buys and sells).
 - **Asset** — `symbol` (unique, uppercase), `name`, `price` (Decimal 18,4,
-  nullable until set), `priceAsOf` timestamp. The catalog ships with 200+ US
+  nullable until set), `priceAsOf` timestamp. The catalog ships with 362 US
   stocks and ETFs.
 - **Trade** (the history) — `side` (BUY, SELL, DEPOSIT or WITHDRAW), account,
   asset (null for cash movements), `quantity` (Decimal 18,6 — shares, or the
@@ -333,12 +346,12 @@ development.
 | `npm test` | vitest unit tests for the holdings engine and quote parsing |
 | `npm run db:up` / `npm run db:migrate` / `npm run db:seed` / `npm run db:studio` | Docker Postgres / `prisma migrate dev` / idempotent seed / Prisma Studio |
 
-The seed loads made-up data only: 2 accounts, 200+ assets (real US symbols
+The seed loads made-up data only: 2 accounts, 362 assets (real US symbols
 with placeholder prices — press **Refresh Prices** after setting your Finnhub
-key to make them real), 15 security trades with fractional shares, and demo
-deposit/withdrawal rows. It is safe to run twice — it upserts
-accounts/assets by unique key and only adds trades if the trades table is
-empty.
+key to make them real), 15 security trades with fractional shares, and one
+initial-funding deposit per account sized so the cash balances match the
+buys and sells. It is safe to run twice — it upserts accounts/assets by
+unique key and only adds trades if the trades table is empty.
 
 ## Scope
 

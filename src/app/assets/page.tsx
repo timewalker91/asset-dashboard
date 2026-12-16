@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Banner, EmptyState, ErrorPage, Spinner } from "@/components/ui";
 import { TradeForm } from "@/components/trade-form";
 import { fmtDateTime, fmtMoney } from "@/lib/format";
@@ -20,13 +20,6 @@ export default function AssetsPage() {
   const [filter, setFilter] = useState("");
   const [success, setSuccess] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (success) {
-      const t = setTimeout(() => setSuccess(null), 4000);
-      return () => clearTimeout(t);
-    }
-  }, [success]);
-
   if (loading) return <Spinner label="Loading assets…" />;
   if (error) return <ErrorPage message={error} />;
 
@@ -44,7 +37,7 @@ export default function AssetsPage() {
         <h1>Assets</h1>
       </div>
 
-      {success && <Banner kind="success">{success}</Banner>}
+      {success && <Banner kind="success" onClose={() => setSuccess(null)}>{success}</Banner>}
 
       {selling && accounts.data && (
         <TradeForm

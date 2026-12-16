@@ -39,7 +39,10 @@ export function AssetPicker({ assets, value, onChange }: AssetPickerProps) {
   }, [assets, q]);
 
   return (
-    <div ref={boxRef} style={{ position: "relative", minWidth: 220 }}>
+    <div
+      ref={boxRef}
+      style={{ position: "relative", width: 260, maxWidth: "100%" }}
+    >
       <input
         type="text"
         role="combobox"
@@ -67,11 +70,6 @@ export function AssetPicker({ assets, value, onChange }: AssetPickerProps) {
           id="asset-picker-list"
           className="asset-picker-list"
           style={{
-            position: "absolute",
-            zIndex: 10,
-            top: "100%",
-            left: 0,
-            right: 0,
             margin: "2px 0 0",
             padding: "4px 0",
             listStyle: "none",
@@ -80,7 +78,7 @@ export function AssetPicker({ assets, value, onChange }: AssetPickerProps) {
             borderRadius: 6,
             maxHeight: 280,
             overflowY: "auto",
-            boxShadow: "0 4px 12px rgba(0,0,0,0.12)",
+            boxShadow: "0 2px 6px rgba(0,0,0,0.08)",
           }}
         >
           {q === "" ? (

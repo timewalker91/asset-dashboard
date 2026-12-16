@@ -48,7 +48,10 @@ export const accountCreateSchema = z.object({
   cash: optionalDecimal(0, 2),
 });
 
-export const accountUpdateSchema = accountCreateSchema.partial();
+export const accountUpdateSchema = z.object({
+  name: accountCreateSchema.shape.name.optional(),
+  type: accountTypeSchema.optional(),
+});
 
 export type AccountCreateInput = z.output<typeof accountCreateSchema>;
 export type AccountUpdateInput = z.output<typeof accountUpdateSchema>;

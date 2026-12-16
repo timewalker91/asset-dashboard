@@ -114,12 +114,12 @@ export default function DashboardPage() {
           <button
             className="btn btn-primary"
             onClick={() => {
-              setShowTradeForm((v) => !v);
+              setShowTradeForm(true);
               setOpenStat(null);
             }}
             disabled={accounts.loading || assets.loading}
           >
-            {showTradeForm ? "Close" : "Add Trade"}
+            Record Trade
           </button>
           <button
             className="btn btn-primary"
@@ -131,9 +131,12 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {success && <Banner kind="success">{success}</Banner>}
+      {success && <Banner kind="success" onClose={() => setSuccess(null)}>{success}</Banner>}
       {refreshResult && (
-        <Banner kind={refreshResult.ok ? "success" : "error"}>
+        <Banner
+          kind={refreshResult.ok ? "success" : "error"}
+          onClose={() => setRefreshResult(null)}
+        >
           {refreshResult.message}
         </Banner>
       )}

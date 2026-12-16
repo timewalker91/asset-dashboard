@@ -2,6 +2,7 @@ import "dotenv/config";
 import { Pool } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
+import { Decimal } from "decimal.js";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
@@ -462,6 +463,42 @@ async function main(): Promise<void> {
     ),
   );
   console.log(`Seeded ${trades.length} trades.`);
+
+  // Cash only changes through recorded movements, so give each account one
+  // DEPOSIT row sized to leave exactly its starting cash after all the
+  // demo buys and sells.
+  const accountsAll = await prisma.account.findMany();
+  for (const acc of accountsAll) {
+    const rows = await prisma.trade.findMany({
+      where: { accountId: acc.id, side: { in: ["BUY", "SELL"] } },
+      select: { side: true, quantity: true, price: true },
+    });
+    let net = new Decimal(0);
+    for (const r of rows) {
+      net =
+        r.side === "BUY"
+          ? net.minus(r.quantity.times(r.price))
+          : net.plus(r.quantity.times(r.price));
+    }
+    const deposit = acc.cash.minus(net).toFixed(2);
+    await prisma.$transaction([
+      prisma.trade.create({
+        data: {
+          accountId: acc.id,
+          assetId: null,
+          side: "DEPOSIT",
+          quantity: deposit,
+          price: "0",
+          tradeDate: day(520),
+          note: "initial funding",
+        },
+      }),
+      prisma.account.update({
+        where: { id: acc.id },
+        data: { cash: acc.cash },
+      }),
+    ]);
+  }
 }
 
 main()

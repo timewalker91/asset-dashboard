@@ -18,6 +18,8 @@ interface TradeFormProps {
   assets: AssetDTO[];
   initialSide?: "BUY" | "SELL";
   initialAssetId?: string | null;
+  initialAccountId?: string | null;
+  lockAccount?: boolean;
   onSuccess: (message: string) => void;
   onCancel: () => void;
 }
@@ -27,6 +29,8 @@ export function TradeForm({
   assets,
   initialSide = "BUY",
   initialAssetId = null,
+  initialAccountId = null,
+  lockAccount = false,
   onSuccess,
   onCancel,
 }: TradeFormProps) {
@@ -78,18 +82,26 @@ export function TradeForm({
             <option value="SELL">Sell</option>
           </select>
         </Field>
-        <Field label="Account">
-          <select name="accountId" required defaultValue="">
-            <option value="" disabled>
-              Choose…
-            </option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
+        {lockAccount && initialAccountId ? (
+          <input type="hidden" name="accountId" value={initialAccountId} />
+        ) : (
+          <Field label="Account">
+            <select
+              name="accountId"
+              required
+              defaultValue={initialAccountId ?? ""}
+            >
+              <option value="" disabled>
+                Choose…
               </option>
-            ))}
-          </select>
-        </Field>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="Asset">
           <AssetPicker
             assets={assets}
@@ -126,7 +138,7 @@ export function TradeForm({
           Cancel
         </button>
       </form>
-      {formError && <Banner kind="error">{formError}</Banner>}
+      {formError && <Banner kind="error" onClose={() => setFormError(null)}>{formError}</Banner>}
     </div>
   );
 }

@@ -350,19 +350,12 @@ export async function updateAccount(
   id: string,
   input: AccountUpdateInput,
 ): Promise<AccountDTO> {
-  if (input.cash !== undefined) {
-    const cash = new Decimal(input.cash);
-    if (cash.isNegative()) {
-      throw new ServiceError(400, "Cash balance can't be negative.");
-    }
-  }
   try {
     const a = await prisma.account.update({
       where: { id },
       data: {
         name: input.name,
         type: input.type,
-        cash: input.cash,
       },
       include: {
         _count: { select: { trades: true } },

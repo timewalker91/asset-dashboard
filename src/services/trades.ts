@@ -104,13 +104,17 @@ export async function createTrade(input: TradeCreateInput): Promise<TradeDTO> {
       const side = input.side;
       let assetId: string | null = null;
       let price = "0";
+      let cashDelta = new Decimal(0);
 
       if (side === "DEPOSIT" || side === "WITHDRAW") {
-        const amount = new Decimal(input.quantity);
-        if (side === "WITHDRAW" && account.cash.minus(amount).isNegative()) {
+        cashDelta =
+          side === "DEPOSIT"
+            ? new Decimal(input.quantity)
+            : new Decimal(input.quantity).neg();
+        if (side === "WITHDRAW" && account.cash.plus(cashDelta).isNegative()) {
           throw new ServiceError(
             409,
-            `"${account.name}" only has ${account.cash.toFixed(2)} in cash — can't withdraw ${amount.toFixed(2)}.`,
+            `"${account.name}" only has ${account.cash.toFixed(2)} in cash — can't withdraw ${new Decimal(input.quantity).toFixed(2)}.`,
           );
         }
       } else {
@@ -137,8 +141,20 @@ export async function createTrade(input: TradeCreateInput): Promise<TradeDTO> {
           createdAt: new Date(),
         };
         await assertTimelineValid(tx, input.accountId, input.assetId, candidate);
+
         assetId = input.assetId;
         price = input.price;
+        // A buy takes the cost out of the account's cash; a sell adds it.
+        cashDelta =
+          side === "BUY"
+            ? new Decimal(input.quantity).times(input.price).neg()
+            : new Decimal(input.quantity).times(input.price);
+        if (account.cash.plus(cashDelta).isNegative()) {
+          throw new ServiceError(
+            409,
+            `"${account.name}" doesn't have enough cash for this buy — it has ${account.cash.toFixed(2)}, the buy costs ${cashDelta.negated().toFixed(2)}.`,
+          );
+        }
       }
 
       const t = await tx.trade.create({
@@ -153,16 +169,10 @@ export async function createTrade(input: TradeCreateInput): Promise<TradeDTO> {
         },
         include: { asset: true, account: true },
       });
-      if (side === "DEPOSIT" || side === "WITHDRAW") {
-        const amount = new Decimal(input.quantity);
+      if (!cashDelta.isZero()) {
         await tx.account.update({
           where: { id: input.accountId },
-          data: {
-            cash:
-              side === "DEPOSIT"
-                ? account.cash.plus(amount)
-                : account.cash.minus(amount),
-          },
+          data: { cash: account.cash.plus(cashDelta) },
         });
       }
       return toTradeDTO(t);
@@ -227,6 +237,41 @@ export async function updateTrade(
 
       await lockAccounts(tx, [existing.accountId, merged.accountId]);
 
+      // Cash: undo the old trade's effect, apply the new one. A buy takes
+      // quantity × price out of cash, a sell adds it; cash can't go below zero.
+      const oldCost = existing.quantity.times(existing.price);
+      const oldEffect = existing.side === "BUY" ? oldCost.neg() : oldCost;
+      const newCost = new Decimal(merged.quantity).times(merged.price);
+      const newEffect = merged.side === "BUY" ? newCost.neg() : newCost;
+
+      const [oldAccount, newAccount] = await Promise.all([
+        tx.account.findUnique({ where: { id: existing.accountId } }),
+        merged.accountId === existing.accountId
+          ? Promise.resolve(null)
+          : tx.account.findUnique({ where: { id: merged.accountId } }),
+      ]);
+      if (!oldAccount) throw new ServiceError(404, "Account not found.");
+      if (merged.accountId !== existing.accountId && !newAccount) {
+        throw new ServiceError(404, "Account not found.");
+      }
+
+      const oldCashAfterUndo = oldAccount.cash.minus(oldEffect);
+      if (oldCashAfterUndo.isNegative()) {
+        throw new ServiceError(
+          409,
+          `Removing this trade would take "${oldAccount.name}" below zero cash (${oldCashAfterUndo.toFixed(2)}).`,
+        );
+      }
+      if (newAccount) {
+        const newCashAfterApply = newAccount.cash.plus(newEffect);
+        if (newCashAfterApply.isNegative()) {
+          throw new ServiceError(
+            409,
+            `"${newAccount.name}" doesn't have enough cash for this change — it has ${newAccount.cash.toFixed(2)}, it would need ${newEffect.negated().toFixed(2)}.`,
+          );
+        }
+      }
+
       const pairs = new Set(
         [
           [existing.accountId, existing.assetId],
@@ -269,6 +314,27 @@ export async function updateTrade(
         },
         include: { asset: true, account: true },
       });
+
+      // Same account: apply the net cash effect once. Different accounts:
+      // undo on the old account, apply on the new one.
+      if (merged.accountId === existing.accountId) {
+        const net = newEffect.minus(oldEffect);
+        if (!net.isZero()) {
+          await tx.account.update({
+            where: { id: existing.accountId },
+            data: { cash: oldAccount.cash.plus(net) },
+          });
+        }
+      } else {
+        await tx.account.update({
+          where: { id: existing.accountId },
+          data: { cash: oldCashAfterUndo },
+        });
+        await tx.account.update({
+          where: { id: merged.accountId },
+          data: { cash: newAccount!.cash.plus(newEffect) },
+        });
+      }
       return toTradeDTO(t);
     });
   } catch (e) {
@@ -294,6 +360,23 @@ export async function deleteTrade(id: string): Promise<{ ok: true }> {
       }
 
       await lockAccounts(tx, [existing.accountId]);
+
+      // Cash: removing the trade undoes its effect. Deleting a sell takes its
+      // proceeds back out, which can't push cash below zero.
+      const cost = existing.quantity.times(existing.price);
+      const effect = existing.side === "BUY" ? cost.neg() : cost;
+      const account = await tx.account.findUnique({
+        where: { id: existing.accountId },
+      });
+      if (!account) throw new ServiceError(404, "Account not found.");
+      const cashAfterUndo = account.cash.minus(effect);
+      if (cashAfterUndo.isNegative()) {
+        throw new ServiceError(
+          409,
+          `Deleting this trade would take "${account.name}" below zero cash (${cashAfterUndo.toFixed(2)}).`,
+        );
+      }
+
       await assertTimelineValid(
         tx,
         existing.accountId,
@@ -303,6 +386,12 @@ export async function deleteTrade(id: string): Promise<{ ok: true }> {
       );
 
       await tx.trade.delete({ where: { id } });
+      if (!effect.isZero()) {
+        await tx.account.update({
+          where: { id: existing.accountId },
+          data: { cash: cashAfterUndo },
+        });
+      }
       return { ok: true } as const;
     });
   } catch (e) {
