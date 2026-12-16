@@ -102,7 +102,7 @@ export function TradeForm({
             </select>
           </Field>
         )}
-        <Field label="Asset">
+        <Field label="Asset" className="field-top">
           <AssetPicker
             assets={assets}
             value={assetId}

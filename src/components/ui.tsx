@@ -63,13 +63,15 @@ export function EmptyState({
 
 export function Field({
   label,
+  className,
   children,
 }: {
   label: string;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <label className="field">
+    <label className={className ? `field ${className}` : "field"}>
       <span className="field-label">{label}</span>
       {children}
     </label>

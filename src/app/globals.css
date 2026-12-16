@@ -315,7 +315,11 @@ form.inline-form {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  align-items: flex-end;
+  align-items: flex-start;
+}
+
+form.inline-form > button {
+  align-self: flex-end;
 }
 
 .field {
@@ -324,6 +328,10 @@ form.inline-form {
   gap: 4px;
   min-width: 130px;
   flex: 1;
+}
+
+.field-top {
+  align-self: flex-start;
 }
 
 .field-label {
