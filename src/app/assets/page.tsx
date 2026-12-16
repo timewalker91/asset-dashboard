@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Banner, EmptyState, ErrorPage, Spinner } from "@/components/ui";
 import { TradeForm } from "@/components/trade-form";
-import { fmtDateTime, fmtMoney } from "@/lib/format";
+import { fmtDateTime, fmtMoney, fmtQty } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 import type { AccountDTO, AssetDTO } from "@/types";
 
@@ -24,12 +24,18 @@ export default function AssetsPage() {
   if (error) return <ErrorPage message={error} />;
 
   const q = filter.trim().toLowerCase();
-  const filtered = q
+  const filtered = (q
     ? assets!.filter(
         (a) =>
           a.symbol.toLowerCase().includes(q) || a.name.toLowerCase().includes(q),
       )
-    : assets!;
+    : [...assets!]
+  ).sort((a, b) => {
+    const heldA = a.heldQuantity !== "0" && a.heldQuantity !== "";
+    const heldB = b.heldQuantity !== "0" && b.heldQuantity !== "";
+    if (heldA !== heldB) return heldA ? -1 : 1;
+    return a.symbol.localeCompare(b.symbol);
+  });
 
   return (
     <>
@@ -85,6 +91,7 @@ export default function AssetsPage() {
               <tr>
                 <th>Symbol</th>
                 <th>Name</th>
+                <th className="num">Held</th>
                 <th className="num">Price</th>
                 <th className="num">Price as of</th>
                 <th className="num">Trades</th>
@@ -98,6 +105,13 @@ export default function AssetsPage() {
                     <Link href={`/assets/${a.id}`}>{a.symbol}</Link>
                   </td>
                   <td>{a.name}</td>
+                  <td className="num">
+                    {a.heldQuantity !== "0" ? (
+                      fmtQty(a.heldQuantity)
+                    ) : (
+                      <span className="muted">—</span>
+                    )}
+                  </td>
                   <td className="num">{fmtMoney(a.price)}</td>
                   <td className="num muted">{fmtDateTime(a.priceAsOf)}</td>
                   <td className="num">{a.tradeCount}</td>

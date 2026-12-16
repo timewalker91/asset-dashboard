@@ -12,6 +12,7 @@ export interface AssetDTO {
   price: string | null;
   priceAsOf: string | null;
   tradeCount: number;
+  heldQuantity: string;
 }
 
 export interface AccountHoldingDTO {
@@ -45,6 +46,7 @@ function toAssetDTO(a: {
   price: Decimal | null;
   priceAsOf: Date | null;
   _count: { trades: number };
+  heldQuantity?: string;
 }): AssetDTO {
   return {
     id: a.id,
@@ -53,15 +55,68 @@ function toAssetDTO(a: {
     price: a.price === null ? null : a.price.toString(),
     priceAsOf: a.priceAsOf === null ? null : a.priceAsOf.toISOString(),
     tradeCount: a._count.trades,
+    heldQuantity: a.heldQuantity ?? "0",
   };
 }
 
 export async function listAssets(): Promise<AssetDTO[]> {
-  const rows = await prisma.asset.findMany({
-    orderBy: { symbol: "asc" },
-    include: { _count: { select: { trades: true } } },
-  });
-  return rows.map(toAssetDTO);
+  const [rows, trades] = await Promise.all([
+    prisma.asset.findMany({
+      orderBy: { symbol: "asc" },
+      include: { _count: { select: { trades: true } } },
+    }),
+    prisma.trade.findMany({
+      where: { side: { in: ["BUY", "SELL"] } },
+      select: {
+        id: true,
+        accountId: true,
+        assetId: true,
+        side: true,
+        quantity: true,
+        price: true,
+        tradeDate: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+
+  // Current position per asset, summed across accounts (same engine the
+  // dashboard uses): replay each account+asset pair, then add up.
+  const byPair = new Map<string, EngineTrade[]>();
+  for (const t of trades) {
+    if (!t.assetId) continue;
+    if (t.side !== "BUY" && t.side !== "SELL") continue;
+    const key = `${t.accountId}:${t.assetId}`;
+    let g = byPair.get(key);
+    if (!g) {
+      g = [];
+      byPair.set(key, g);
+    }
+    g.push({
+      id: t.id,
+      side: t.side,
+      quantity: t.quantity,
+      price: t.price,
+      tradeDate: t.tradeDate,
+      createdAt: t.createdAt,
+    });
+  }
+  const heldByAsset = new Map<string, Decimal>();
+  for (const [key, engineTrades] of byPair) {
+    const assetId = key.slice(key.indexOf(":") + 1);
+    const q = replay(engineTrades).quantity;
+    heldByAsset.set(
+      assetId,
+      (heldByAsset.get(assetId) ?? new Decimal(0)).plus(q),
+    );
+  }
+
+  return rows.map((a) =>
+    toAssetDTO({
+      ...a,
+      heldQuantity: (heldByAsset.get(a.id) ?? new Decimal(0)).toString(),
+    }),
+  );
 }
 
 export async function getAssetDetail(id: string): Promise<AssetDetailDTO> {

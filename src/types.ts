@@ -20,6 +20,7 @@ export interface AssetDTO {
   price: string | null;
   priceAsOf: string | null;
   tradeCount: number;
+  heldQuantity: string;
 }
 
 export interface TradeDTO {
