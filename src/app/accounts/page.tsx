@@ -53,7 +53,13 @@ export default function AccountsPage() {
 
   async function onDelete(a: AccountDTO) {
     setFormError(null);
-    if (!confirm(`Delete account "${a.name}"?`)) return;
+    const trades = a.tradeCount === 1 ? "1 trade" : `${a.tradeCount} trades`;
+    if (
+      !confirm(
+        `Delete account "${a.name}"? Its ${trades} will be deleted too, and your balances will be recalculated.`,
+      )
+    )
+      return;
     try {
       await api.del(`/api/accounts/${a.id}`);
       setSuccess(`Account "${a.name}" deleted.`);
@@ -175,12 +181,6 @@ export default function AccountsPage() {
                       <button
                         className="btn btn-sm btn-danger"
                         onClick={() => onDelete(a)}
-                        disabled={a.tradeCount > 0}
-                        title={
-                          a.tradeCount > 0
-                            ? "This account has trades and can't be deleted."
-                            : undefined
-                        }
                       >
                         Delete
                       </button>

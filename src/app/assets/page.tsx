@@ -16,7 +16,7 @@ export default function AssetsPage() {
     refetch,
   } = useApi<AssetDTO[]>("/api/assets");
   const [editing, setEditing] = useState<AssetDTO | null>(null);
-  const [showForm, setShowForm] = useState(false);
+  const [filter, setFilter] = useState("");
   const [success, setSuccess] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -38,14 +38,8 @@ export default function AssetsPage() {
     const price = String(f.get("price")).trim();
     if (price !== "") body.price = price;
     try {
-      if (editing) {
-        await api.patch(`/api/assets/${editing.id}`, body);
-        setSuccess(`${body.symbol.toUpperCase()} saved.`);
-      } else {
-        await api.post("/api/assets", body);
-        setSuccess(`${body.symbol.toUpperCase()} created.`);
-      }
-      setShowForm(false);
+      await api.patch(`/api/assets/${editing!.id}`, body);
+      setSuccess(`${body.symbol.toUpperCase()} saved.`);
       setEditing(null);
       await refetch();
     } catch (err) {
@@ -57,7 +51,14 @@ export default function AssetsPage() {
 
   async function onDelete(a: AssetDTO) {
     setFormError(null);
-    if (!confirm(`Delete ${a.symbol} (${a.name})?`)) return;
+    const trades =
+      a.tradeCount === 1 ? "1 trade" : `${a.tradeCount} trades`;
+    if (
+      !confirm(
+        `Delete ${a.symbol} (${a.name})? Its ${trades} will be deleted too, and your balances will be recalculated.`,
+      )
+    )
+      return;
     try {
       await api.del(`/api/assets/${a.id}`);
       setSuccess(`${a.symbol} deleted.`);
@@ -72,35 +73,33 @@ export default function AssetsPage() {
   if (loading) return <Spinner label="Loading assets…" />;
   if (error) return <ErrorPage message={error} />;
 
+  const q = filter.trim().toLowerCase();
+  const filtered = q
+    ? assets!.filter(
+        (a) =>
+          a.symbol.toLowerCase().includes(q) || a.name.toLowerCase().includes(q),
+      )
+    : assets!;
+
   return (
     <>
       <div className="page-head">
         <h1>Assets</h1>
-        <button
-          className="btn btn-primary"
-          onClick={() => {
-            setEditing(null);
-            setShowForm((v) => !v);
-          }}
-        >
-          {showForm && !editing ? "Close" : "Add asset"}
-        </button>
       </div>
 
       {success && <Banner kind="success">{success}</Banner>}
       {formError && <Banner kind="error">{formError}</Banner>}
 
-      {(showForm || editing) && (
+      {editing && (
         <div className="card">
-          <h2>{editing ? `Edit ${editing.symbol}` : "New asset"}</h2>
+          <h2>Edit {editing.symbol}</h2>
           <form className="inline-form" onSubmit={onSubmit}>
             <Field label="Symbol">
               <input
                 name="symbol"
                 required
                 maxLength={15}
-                placeholder="VTI"
-                defaultValue={editing?.symbol ?? ""}
+                defaultValue={editing.symbol}
               />
             </Field>
             <Field label="Name">
@@ -108,8 +107,7 @@ export default function AssetsPage() {
                 name="name"
                 required
                 maxLength={120}
-                placeholder="Vanguard Total Stock Market ETF"
-                defaultValue={editing?.name ?? ""}
+                defaultValue={editing.name}
               />
             </Field>
             <Field label="Current price ($) — optional">
@@ -117,19 +115,16 @@ export default function AssetsPage() {
                 name="price"
                 inputMode="decimal"
                 placeholder="e.g. 123.45"
-                defaultValue={editing?.price ?? ""}
+                defaultValue={editing.price ?? ""}
               />
             </Field>
             <button className="btn btn-primary" type="submit">
-              {editing ? "Save" : "Create"}
+              Save
             </button>
             <button
               className="btn"
               type="button"
-              onClick={() => {
-                setShowForm(false);
-                setEditing(null);
-              }}
+              onClick={() => setEditing(null)}
             >
               Cancel
             </button>
@@ -138,10 +133,29 @@ export default function AssetsPage() {
       )}
 
       <div className="card">
-        {assets!.length === 0 ? (
+        <div style={{ marginBottom: 12 }}>
+          <input
+            type="search"
+            placeholder="Search assets by symbol or name…"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            aria-label="Filter assets"
+            style={{ width: "100%", maxWidth: 360 }}
+          />
+          {q && (
+            <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>
+              Showing {filtered.length} of {assets!.length} assets.
+            </p>
+          )}
+        </div>
+        {filtered.length === 0 ? (
           <EmptyState
-            title="No assets yet."
-            hint="Add the stocks and ETFs you trade."
+            title={q ? "No assets match your search." : "No assets yet."}
+            hint={
+              q
+                ? "Try fewer letters — the list matches symbols and names containing them."
+                : "Assets come from the built-in catalog."
+            }
           />
         ) : (
           <table>
@@ -156,7 +170,7 @@ export default function AssetsPage() {
               </tr>
             </thead>
             <tbody>
-              {assets!.map((a) => (
+              {filtered.map((a) => (
                 <tr key={a.id}>
                   <td>
                     <Link href={`/assets/${a.id}`}>{a.symbol}</Link>
@@ -169,22 +183,13 @@ export default function AssetsPage() {
                     <div className="row-actions">
                       <button
                         className="btn btn-sm"
-                        onClick={() => {
-                          setEditing(a);
-                          setShowForm(true);
-                        }}
+                        onClick={() => setEditing(a)}
                       >
                         Edit
                       </button>
                       <button
                         className="btn btn-sm btn-danger"
                         onClick={() => onDelete(a)}
-                        disabled={a.tradeCount > 0}
-                        title={
-                          a.tradeCount > 0
-                            ? "This asset has trades and can't be deleted."
-                            : undefined
-                        }
                       >
                         Delete
                       </button>

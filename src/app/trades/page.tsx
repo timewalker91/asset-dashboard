@@ -1,8 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useState } from "react";
-import { Banner, EmptyState, ErrorPage, Field, Spinner } from "@/components/ui";
+import { Suspense, FormEvent, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import {
+  Banner,
+  EmptyState,
+  ErrorPage,
+  Field,
+  Spinner,
+} from "@/components/ui";
+import { AssetPicker } from "@/components/asset-picker";
 import { api, ApiError } from "@/lib/api";
 import { fmtMoney, fmtQty } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
@@ -16,12 +24,22 @@ function todayLocal(): string {
 }
 
 export default function TradesPage() {
+  return (
+    <Suspense fallback={<Spinner label="Loading trades…" />}>
+      <TradesInner />
+    </Suspense>
+  );
+}
+
+function TradesInner() {
+  const params = useSearchParams();
   const trades = useApi<TradeDTO[]>("/api/trades");
   const accounts = useApi<AccountDTO[]>("/api/accounts");
   const assets = useApi<AssetDTO[]>("/api/assets");
 
   const [editing, setEditing] = useState<TradeDTO | null>(null);
-  const [showForm, setShowForm] = useState(false);
+  const [assetId, setAssetId] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(params.get("record") === "1");
   const [success, setSuccess] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -39,10 +57,14 @@ export default function TradesPage() {
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setFormError(null);
+    if (!assetId) {
+      setFormError("Choose an asset to search for its symbol.");
+      return;
+    }
     const f = new FormData(e.currentTarget);
     const body: Record<string, string> = {
       accountId: String(f.get("accountId")),
-      assetId: String(f.get("assetId")),
+      assetId,
       side: String(f.get("side")),
       quantity: String(f.get("quantity")).trim(),
       price: String(f.get("price")).trim(),
@@ -116,16 +138,7 @@ export default function TradesPage() {
           </select>
         </Field>
         <Field label="Asset">
-          <select name="assetId" defaultValue={editing?.asset.id ?? ""} required>
-            <option value="" disabled>
-              Choose…
-            </option>
-            {assets.data!.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.symbol} — {a.name}
-              </option>
-            ))}
-          </select>
+          <AssetPicker assets={assets.data!} value={assetId} onChange={setAssetId} />
         </Field>
         <Field label="Quantity (fractional ok)">
           <input
@@ -177,15 +190,6 @@ export default function TradesPage() {
     <>
       <div className="page-head">
         <h1>Trades</h1>
-        <button
-          className="btn btn-primary"
-          onClick={() => {
-            setEditing(null);
-            setShowForm((v) => !v);
-          }}
-        >
-          {showForm && !editing ? "Close" : "Record trade"}
-        </button>
       </div>
 
       {success && <Banner kind="success">{success}</Banner>}
@@ -237,6 +241,7 @@ export default function TradesPage() {
                         className="btn btn-sm"
                         onClick={() => {
                           setEditing(t);
+                          setAssetId(t.asset.id);
                           setShowForm(true);
                         }}
                       >

@@ -33,9 +33,13 @@ export default function DashboardPage() {
     setRefreshResult(null);
     try {
       const r = await api.post<PriceRefreshResult>("/api/prices/refresh", {});
+      const fails =
+        r.failed.length > 5
+          ? `${r.failed.slice(0, 5).map((f) => `${f.symbol}: ${f.reason}`).join("; ")}, and ${r.failed.length - 5} more…`
+          : r.failed.map((f) => `${f.symbol}: ${f.reason}`).join("; ");
       setRefreshResult({
         ok: r.failed.length === 0,
-        message: r.message + (r.failed.length > 0 ? ` (${r.failed.map((f) => `${f.symbol}: ${f.reason}`).join("; ")})` : ""),
+        message: r.message + (fails ? ` (${fails})` : ""),
       });
       await refetch();
     } catch (e) {
@@ -61,13 +65,18 @@ export default function DashboardPage() {
     <>
       <div className="page-head">
         <h1>Dashboard</h1>
-        <button
-          className="btn btn-primary"
-          onClick={refreshPrices}
-          disabled={refreshing}
-        >
-          {refreshing ? "Refreshing…" : "Refresh prices"}
-        </button>
+        <div className="row-actions">
+          <Link href="/trades?record=1" className="btn btn-primary">
+            Record trade
+          </Link>
+          <button
+            className="btn btn-primary"
+            onClick={refreshPrices}
+            disabled={refreshing}
+          >
+            {refreshing ? "Refreshing…" : "Refresh prices"}
+          </button>
+        </div>
       </div>
 
       {refreshResult && (

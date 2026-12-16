@@ -73,22 +73,30 @@ Every asset has a current price and the time it was last set. You can:
 
 If `FINNHUB_API_KEY` is missing from `.env` or the API fails, the app keeps
 working with the last known prices and shows a clear message (per-symbol
-failures are reported). Free-tier quotes are delayed ~15 minutes. Symbols
-must be US stocks/ETFs; unknown symbols come back as "no data".
+failures are reported). Symbols are refreshed one at a time, ~1.1 s apart, to
+stay inside Finnhub's free-tier limit of ~60 requests/minute — with 200+
+assets a full refresh takes a few minutes. Free-tier quotes are delayed ~15
+minutes; symbols must be US stocks/ETFs and unknown symbols come back as
+"no data".
 
 ## Main workflows
 
 ### Record a trade
 
-1. Go to **Trades** and press **Record trade**.
-2. Pick the account and asset, choose **Buy** or **Sell**, enter quantity
-   (fractional shares OK, e.g. `0.5`), price per share, the trade date, and an
-   optional note.
-3. Press **Record trade** — a green banner confirms and the trade appears in
-   the list.
-4. To fix a mistake, use **Edit** on the trade row, or **Delete** it; both
-   re-check the whole timeline, so an edit that would leave any account
-   holding a negative number of shares is refused with a clear message.
+1. Press **Record trade** on the Dashboard (or open
+   http://localhost:3000/trades?record=1 ).
+2. Pick the account, then **search for the asset by typing letters** — the
+   box matches every catalog symbol containing them (e.g. "AA" offers AAPL,
+   MSFT's name match, AMAT…). Choose **Buy** or **Sell**, enter quantity
+   (fractional shares OK, e.g. `0.5`), price per share, the trade date
+   (pre-filled with today, in your local time zone), and an optional note.
+3. Press **Record trade** — a green banner confirms, and the Dashboard,
+   Accounts and Assets pages show the new numbers the moment you open them
+   (every page always recalculates from the database; nothing is cached).
+4. To fix a mistake, use **Edit** or **Delete** on the trade row (on the
+   Trades page); both re-check the whole timeline, so an edit that would leave
+   any account holding a negative number of shares is refused with a clear
+   message.
 
 ### Review the portfolio
 
@@ -105,15 +113,19 @@ must be US stocks/ETFs; unknown symbols come back as "no data".
    (BROKERAGE or IRA — a label only).
 2. Edit the name or type with **Edit**; set the cash balance with **Edit
    cash** on the account row.
-3. Delete is only offered for accounts with no trades.
+3. **Delete** removes the account *and* its trades. Because holdings and P/L
+   are always recalculated from the remaining trades, every total (that
+   account's, and the dashboard's) stays consistent automatically.
 
 ### Manage assets
 
-1. Go to **Assets** and press **Add asset**; enter the symbol (US stocks and
-   ETFs) and a name.
+1. Go to **Assets** and **search by symbol or name** — the catalog ships with
+   200+ US stocks and ETFs, and the box matches anything containing the
+   letters you type.
 2. **Edit** an asset's name, or set its price by hand from the asset's detail
    page.
-3. Delete is only offered for assets with no trades.
+3. **Delete** removes the asset *and* every trade in it across all accounts;
+   balances and totals are recalculated from what remains.
 
 ### Refresh prices
 
@@ -129,8 +141,10 @@ must be US stocks/ETFs; unknown symbols come back as "no data".
   trade create, edit and delete replays the full chronological timeline
   (ordered by trade date, then creation time, then id) and is refused with
   HTTP 409 if any holding would drop below zero at any point.
-- An **account or asset that has trades can't be deleted** (HTTP 409 with a
-  clear message). Editing them is fine.
+- **Deleting an account or asset also deletes its trades** (the database
+  cascades them), and every derived number — holdings, balances, P/L,
+  allocation — is recalculated from the trades that remain, so nothing has to
+  be "fixed up" by hand.
 - **Cash can't be negative** and is only changed by hand.
 - **Trade dates can't be in the future.**
 - Account type (BROKERAGE/IRA) is a label only — the math is identical.
@@ -236,8 +250,8 @@ erDiagram
     }
     TRADE {
         string   id PK "cuid"
-        string   accountId FK "Restrict on delete"
-        string   assetId FK "Restrict on delete"
+        string   accountId FK "Cascade on delete"
+        string   assetId FK "Cascade on delete"
         string   side "enum: BUY or SELL"
         string   quantity "Decimal(18,6), fractional shares"
         string   price "Decimal(18,4), per share"
@@ -313,10 +327,11 @@ development.
 | `npm test` | vitest unit tests for the holdings engine and quote parsing |
 | `npm run db:up` / `npm run db:migrate` / `npm run db:seed` / `npm run db:studio` | Docker Postgres / `prisma migrate dev` / idempotent seed / Prisma Studio |
 
-The seed loads made-up data only: 2 accounts, 5 assets, 15 trades with
-fractional shares, buys and sells. It is safe to run twice — it upserts
-accounts/assets by unique key and only adds trades if the trades table is
-empty.
+The seed loads made-up data only: 2 accounts, 200+ assets (real US symbols
+with placeholder prices — press **Refresh prices** after setting your Finnhub
+key to make them real) and 15 trades with fractional shares, buys and sells.
+It is safe to run twice — it upserts accounts/assets by unique key and only
+adds trades if the trades table is empty.
 
 ## Scope
 

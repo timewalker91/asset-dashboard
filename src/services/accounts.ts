@@ -331,15 +331,6 @@ export async function updateAccount(
 }
 
 export async function deleteAccount(id: string): Promise<{ ok: true }> {
-  const tradeCount = await prisma.trade.count({ where: { accountId: id } });
-  if (tradeCount > 0) {
-    const account = await prisma.account.findUnique({ where: { id } });
-    if (!account) throw new ServiceError(404, "Account not found.");
-    throw new ServiceError(
-      409,
-      `"${account.name}" has ${tradeCount} trade${tradeCount === 1 ? "" : "s"} and can't be deleted.`,
-    );
-  }
   try {
     await prisma.account.delete({ where: { id } });
   } catch (e) {

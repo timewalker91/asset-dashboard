@@ -193,15 +193,6 @@ export async function updateAsset(
 }
 
 export async function deleteAsset(id: string): Promise<{ ok: true }> {
-  const tradeCount = await prisma.trade.count({ where: { assetId: id } });
-  if (tradeCount > 0) {
-    const asset = await prisma.asset.findUnique({ where: { id } });
-    if (!asset) throw new ServiceError(404, "Asset not found.");
-    throw new ServiceError(
-      409,
-      `${asset.symbol} (${asset.name}) has ${tradeCount} trade${tradeCount === 1 ? "" : "s"} and can't be deleted.`,
-    );
-  }
   try {
     await prisma.asset.delete({ where: { id } });
   } catch (e) {

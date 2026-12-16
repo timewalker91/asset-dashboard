@@ -49,7 +49,13 @@ export async function refreshPrices(): Promise<PriceRefreshResult> {
         { signal: AbortSignal.timeout(5000) },
       );
       if (!res.ok) {
-        failed.push({ symbol: asset.symbol, reason: `API returned ${res.status}` });
+        failed.push({
+          symbol: asset.symbol,
+          reason:
+            res.status === 429
+              ? "rate limited by the free-tier API"
+              : `API returned ${res.status}`,
+        });
       } else {
         const price = priceFromQuote(await res.json());
         if (!price) {
@@ -65,14 +71,18 @@ export async function refreshPrices(): Promise<PriceRefreshResult> {
     } catch {
       failed.push({ symbol: asset.symbol, reason: "request failed or timed out" });
     }
-    await new Promise((r) => setTimeout(r, 250));
+    // Finnhub's free tier allows ~60 requests/minute.
+    await new Promise((r) => setTimeout(r, 1100));
   }
 
   const total = assets.length;
+  const keptList =
+    failed.length > 10
+      ? failed.slice(0, 10).map((f) => f.symbol).join(", ") +
+        `, and ${failed.length - 10} more`
+      : failed.map((f) => f.symbol).join(", ");
   const kept =
-    failed.length > 0
-      ? ` Kept previous prices for: ${failed.map((f) => f.symbol).join(", ")}.`
-      : "";
+    failed.length > 0 ? ` Kept previous prices for: ${keptList}.` : "";
   let message: string;
   if (updated === 0) {
     message = `No prices updated (${total} failed). Existing prices were kept.${kept}`;
