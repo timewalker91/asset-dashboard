@@ -24,6 +24,11 @@ const assets = [
   { symbol: "VTI", name: "Vanguard Total Stock Market ETF", price: "287.63" },
   { symbol: "SCHD", name: "Schwab US Dividend Equity ETF", price: "82.41" },
   { symbol: "NVDA", name: "NVIDIA Corp.", price: "133.07" },
+  { symbol: "AMZN", name: "Amazon.com Inc.", price: "201.35" },
+  { symbol: "GOOGL", name: "Alphabet Inc.", price: "174.82" },
+  { symbol: "META", name: "Meta Platforms Inc.", price: "583.16" },
+  { symbol: "VOO", name: "Vanguard S&P 500 ETF", price: "521.44" },
+  { symbol: "VXUS", name: "Vanguard Total International Stock ETF", price: "61.27" },
 ] as const;
 
 // [accountName, symbol, side, quantity, price, daysAgo, note?]

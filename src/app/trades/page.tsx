@@ -8,6 +8,13 @@ import { fmtMoney, fmtQty } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 import type { AccountDTO, AssetDTO, TradeDTO } from "@/types";
 
+function todayLocal(): string {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
 export default function TradesPage() {
   const trades = useApi<TradeDTO[]>("/api/trades");
   const accounts = useApi<AccountDTO[]>("/api/accounts");
@@ -142,7 +149,7 @@ export default function TradesPage() {
           <input
             name="tradeDate"
             type="date"
-            defaultValue={editing?.tradeDate ?? ""}
+            defaultValue={editing?.tradeDate ?? todayLocal()}
             required
           />
         </Field>
