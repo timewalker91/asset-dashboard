@@ -14,9 +14,10 @@ across all accounts at once.
 
 Holdings are **never stored**. They are calculated from your trades using the
 average-cost method, so the trade list is the single source of truth and
-nothing can drift. Cash balances are entered and updated by hand (trades do
-not change them automatically). All money and quantity math uses exact
-decimals — prices to the cent, fractional shares (e.g. `0.5`) supported.
+nothing can drift. Cash balances change only through **deposits and
+withdrawals**, which are recorded as history rows like trades. All money and
+quantity math uses exact decimals — prices to the cent, fractional shares
+(e.g. `0.5`) supported.
 
 ## Stack
 
@@ -67,9 +68,10 @@ schema. Data lives in the named volume `pgdata` and survives
 
 Every asset has a current price and the time it was last set. You can:
 
-- type a price by hand (Assets page, or the asset detail page), or
-- press **Refresh prices** on the dashboard — the server fetches quotes from
-  Finnhub and saves each price with a timestamp.
+- type a price by hand on the asset's detail page, or
+- press **Refresh Prices** on the dashboard — the server fetches quotes from
+  Finnhub for the assets you currently hold and saves each price with a
+  timestamp.
 
 If `FINNHUB_API_KEY` is missing from `.env` or the API fails, the app keeps
 working with the last known prices and shows a clear message (per-symbol
@@ -125,16 +127,7 @@ back as "no data".
    letters you type.
 2. Set an asset's price by hand from the asset's detail page, or use
    **Refresh Prices** on the Dashboard for live quotes of what you hold.
-3. **Delete** removes the asset *and* every trade in it across all accounts;
-   balances and totals are recalculated from what remains.
-
-### Refresh prices
-
-1. On the **Dashboard** press **Refresh prices** — the server fetches current
-   quotes from Finnhub and stamps each price with the time it was fetched.
-2. A banner reports how many prices were updated; symbols Finnhub has no data
-   for are listed individually. Without an API key you get a clear message and
-   the app keeps working with the last known prices.
+3. **Sell** opens the trade form pre-set to SELL for that asset.
 
 ## Business rules
 
@@ -170,15 +163,18 @@ keeps one local ledger of trades and cash and derives everything else
 (holdings, average cost, value, P/L) from that ledger on demand, so the view
 can't disagree with the data.
 
-**The main workflows** map directly onto the pages: *record* (trades, cash by
-hand), *keep current* (prices via Finnhub or by hand), and *review*
-(dashboard totals, allocation and P/L, then account and asset detail pages).
+**The main workflows** map directly onto the pages: *record* (Add Trade on
+the dashboard, deposits and withdrawals on Accounts, Sell from Assets),
+*keep current* (prices via Finnhub for what you hold, or by hand), and
+*review* (clickable dashboard stat breakdowns, allocation and P/L, then
+account and asset detail pages, with everything also listed in History).
 
 **How the models relate:** `Account` and `Asset` are independent things, and
-`Trade` is the bridge between them — each trade links exactly one account to
-one asset with a side (BUY/SELL), quantity, price and date. Nothing derived is
-stored: holdings, average cost, value and P/L are computed from the trade
-history every time they're asked for.
+`Trade` is the bridge between them — a BUY/SELL trade links one account to
+one asset with a side, quantity, price and date; a DEPOSIT/WITHDRAW row links
+to just the account and moves its cash. Nothing derived is stored: holdings,
+average cost, value and P/L are computed from the trade history every time
+they're asked for.
 
 **How data moves from page to database and back:** a page (a React client
 component) calls a small fetch helper (`src/lib/api.ts`) which hits an API
@@ -209,10 +205,10 @@ Prices: services/prices.ts ── server-side fetch with FINNHUB_API_KEY ──�
 
 - The UI is never allowed to talk to the database directly; every database
   operation goes through an API route handler.
-- Trade mutations (create/edit/delete) run inside a transaction that locks the
+- Trade and cash-movement mutations run inside a transaction that locks the
   account row (`SELECT … FOR UPDATE`), so concurrent double-clicks are
   serialized: the loser waits, re-validates against committed data, and gets
-  a 409.
+  a 409 (this is also what keeps cash from being overdrawn twice).
 - All decimals are `Decimal` in the database and strings over JSON; they are
   only formatted for display.
 
@@ -221,13 +217,13 @@ Prices: services/prices.ts ── server-side fetch with FINNHUB_API_KEY ──�
 | Endpoint | Methods | Purpose |
 |---|---|---|
 | `/api/accounts` | GET, POST | list (trade counts, position/market value, unrealized + realized P/L per account) / create |
-| `/api/accounts/[id]` | GET, PATCH, DELETE | detail (cash, holdings, trades) / edit / delete (refused if trades exist) |
+| `/api/accounts/[id]` | GET, PATCH, DELETE | detail (cash, holdings, history) / edit / delete (cascades its trades) |
 | `/api/assets` | GET, POST | list / create |
-| `/api/assets/[id]` | GET, PATCH, DELETE | detail (per-account holdings, history) / edit incl. hand price / delete (refused if trades exist) |
+| `/api/assets/[id]` | GET, PATCH, DELETE | detail (per-account holdings, history) / edit incl. hand price / delete (cascades its trades) |
 | `/api/trades` | GET, POST | history list (`?accountId=&assetId=`) / record a BUY, SELL, DEPOSIT or WITHDRAW |
 | `/api/trades/[id]` | PATCH, DELETE | edit / delete BUY-SELL trades (re-validates the timeline; cash movements are permanent) |
-| `/api/prices/refresh` | POST | fetch quotes from Finnhub, update prices + timestamps |
-| `/api/dashboard` | GET | totals, allocation (incl. cash), unrealized + realized P/L, recent trades |
+| `/api/prices/refresh` | POST | fetch quotes from Finnhub for currently held assets, update prices + timestamps |
+| `/api/dashboard` | GET | totals, allocation (incl. cash), unrealized + realized P/L, recent history |
 
 Errors: `400` validation, `404` not found, `409` business rules, `503` market
 data unavailable. All responses are JSON; error bodies are `{ "error": "…" }`.
@@ -277,7 +273,7 @@ erDiagram
 ```mermaid
 flowchart TB
     subgraph browser["Browser"]
-        UI["Pages: / (dashboard), /accounts, /assets, /trades<br/>client components, src/app/**"]
+        UI["Pages: / (dashboard), /accounts, /assets, /trades (History)<br/>client components, src/app/**"]
     end
     subgraph server["Next.js server, port 3000"]
         API["API route handlers, src/app/api/**"]
@@ -301,12 +297,14 @@ flowchart TB
 ## Data model (summary)
 
 - **Account** — `name` (unique), `type` (BROKERAGE or IRA, label only),
-  `cash` (Decimal 18,2, hand-edited, ≥ 0).
+  `cash` (Decimal 18,2, ≥ 0; changed by deposits and withdrawals).
 - **Asset** — `symbol` (unique, uppercase), `name`, `price` (Decimal 18,4,
-  nullable until set), `priceAsOf` timestamp.
-- **Trade** — `side` (BUY/SELL), account, asset, `quantity` (Decimal 18,6,
-  fractional), `price` per share (Decimal 18,4), `tradeDate` (date only),
-  optional `note`.
+  nullable until set), `priceAsOf` timestamp. The catalog ships with 200+ US
+  stocks and ETFs.
+- **Trade** (the history) — `side` (BUY, SELL, DEPOSIT or WITHDRAW), account,
+  asset (null for cash movements), `quantity` (Decimal 18,6 — shares, or the
+  cash amount for deposits/withdrawals), `price` per share (Decimal 18,4; 0
+  for cash movements), `tradeDate` (date only), optional `note`.
 - **Holdings, average cost, P/L** — derived on every read by
   `src/lib/holdings.ts`; nothing derived is ever stored.
 
@@ -322,7 +320,7 @@ development.
 | `POSTGRES_USER` | Yes (Docker) | `dashboard` | Postgres container's superuser name (must match the user in `DATABASE_URL`). |
 | `POSTGRES_PASSWORD` | Yes (Docker) | `dashboard` | Postgres container's password (local-only placeholder — change it if you expose the port). |
 | `POSTGRES_DB` | Yes (Docker) | `asset_dashboard` | Database name created on first start (must match `DATABASE_URL`). |
-| `FINNHUB_API_KEY` | No | `YOUR_FINNHUB_KEY` | Enables **Refresh prices**; free key at finnhub.io. Left empty, the app works with hand-entered prices. |
+| `FINNHUB_API_KEY` | No | `YOUR_FINNHUB_KEY` | Enables **Refresh Prices**; free key at finnhub.io. Left empty, the app works with hand-entered prices. |
 | `FINNHUB_BASE_URL` | No | `http://localhost:4599/quote` | Dev/testing only: points the quote fetcher at another endpoint (e.g. a local mock). Leave unset. |
 
 ## Development scripts
