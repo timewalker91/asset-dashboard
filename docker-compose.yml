@@ -16,7 +16,44 @@ services:
       timeout: 3s
       retries: 10
 
-  # App service is added in the final build step, after migrations exist.
+  migrate:
+    build:
+      context: .
+      target: builder
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    command: npx prisma migrate deploy
+    restart: "no"
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      FINNHUB_API_KEY: ${FINNHUB_API_KEY:-}
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped
+
+  seed:
+    build:
+      context: .
+      target: builder
+    profiles: ["seed"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    command: npx prisma db seed
+    restart: "no"
 
 volumes:
   pgdata:
