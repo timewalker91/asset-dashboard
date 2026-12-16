@@ -142,6 +142,8 @@ export default function AccountsPage() {
                 <th>Name</th>
                 <th>Type</th>
                 <th className="num">Cash</th>
+                <th className="num">Position Value</th>
+                <th className="num">Market Value</th>
                 <th className="num">Trades</th>
                 <th />
               </tr>
@@ -156,6 +158,8 @@ export default function AccountsPage() {
                     <span className="badge badge-type">{a.type}</span>
                   </td>
                   <td className="num">{fmtMoney(a.cash)}</td>
+                  <td className="num">{fmtMoney(a.positionsValue)}</td>
+                  <td className="num">{fmtMoney(a.marketValue)}</td>
                   <td className="num">{a.tradeCount}</td>
                   <td>
                     <div className="row-actions">

@@ -198,7 +198,7 @@ Prices: services/prices.ts ── server-side fetch with FINNHUB_API_KEY ──�
 
 | Endpoint | Methods | Purpose |
 |---|---|---|
-| `/api/accounts` | GET, POST | list (with trade counts) / create |
+| `/api/accounts` | GET, POST | list (trade counts, position and market value per account) / create |
 | `/api/accounts/[id]` | GET, PATCH, DELETE | detail (cash, holdings, trades) / edit / delete (refused if trades exist) |
 | `/api/assets` | GET, POST | list / create |
 | `/api/assets/[id]` | GET, PATCH, DELETE | detail (per-account holdings, history) / edit incl. hand price / delete (refused if trades exist) |

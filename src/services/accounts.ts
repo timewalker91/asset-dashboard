@@ -14,6 +14,8 @@ export interface AccountDTO {
   type: "BROKERAGE" | "IRA";
   cash: string;
   tradeCount: number;
+  positionsValue: string;
+  marketValue: string;
 }
 
 export interface HoldingRowDTO {
@@ -118,15 +120,78 @@ export function handlePrismaError(e: unknown, what: string): never {
 export async function listAccounts(): Promise<AccountDTO[]> {
   const rows = await prisma.account.findMany({
     orderBy: { name: "asc" },
-    include: { _count: { select: { trades: true } } },
+    include: {
+      _count: { select: { trades: true } },
+      trades: {
+        select: {
+          id: true,
+          assetId: true,
+          side: true,
+          quantity: true,
+          price: true,
+          tradeDate: true,
+          createdAt: true,
+          asset: { select: { price: true } },
+        },
+      },
+    },
   });
-  return rows.map((a) => ({
+  return rows.map(toAccountDTO);
+}
+
+type AccountTradeRow = {
+  id: string;
+  assetId: string;
+  side: "BUY" | "SELL";
+  quantity: Decimal;
+  price: Decimal;
+  tradeDate: Date;
+  createdAt: Date;
+  asset: { price: Decimal | null };
+};
+
+function positionsValue(trades: AccountTradeRow[]): Decimal {
+  const groups = new Map<
+    string,
+    { price: Decimal | null; trades: EngineTrade[] }
+  >();
+  for (const t of trades) {
+    let g = groups.get(t.assetId);
+    if (!g) {
+      g = { price: t.asset.price, trades: [] };
+      groups.set(t.assetId, g);
+    }
+    g.trades.push(toEngineTrade(t));
+  }
+  let total = new Decimal(0);
+  for (const g of groups.values()) {
+    if (g.price === null) continue;
+    const r = replay(g.trades);
+    if (!r.quantity.isZero()) {
+      total = total.plus(r.quantity.times(g.price));
+    }
+  }
+  return total;
+}
+
+function toAccountDTO(a: {
+  id: string;
+  name: string;
+  type: "BROKERAGE" | "IRA";
+  cash: Decimal;
+  _count: { trades: number };
+  trades: AccountTradeRow[];
+}): AccountDTO {
+  const positions = positionsValue(a.trades);
+  return {
     id: a.id,
     name: a.name,
     type: a.type,
     cash: a.cash.toString(),
     tradeCount: a._count.trades,
-  }));
+    positionsValue: positions.toString(),
+    marketValue: a.cash.plus(positions).toString(),
+  };
 }
 
 export async function getAccountDetail(id: string): Promise<AccountDetailDTO> {
@@ -173,6 +238,11 @@ export async function getAccountDetail(id: string): Promise<AccountDetailDTO> {
   );
   holdings.sort((a, b) => a.symbol.localeCompare(b.symbol));
 
+  const positions = holdings.reduce(
+    (sum, h) => (h.value === null ? sum : sum.plus(new Decimal(h.value))),
+    new Decimal(0),
+  );
+
   return {
     account: {
       id: account.id,
@@ -180,6 +250,8 @@ export async function getAccountDetail(id: string): Promise<AccountDetailDTO> {
       type: account.type,
       cash: account.cash.toString(),
       tradeCount: account.trades.length,
+      positionsValue: positions.toString(),
+      marketValue: account.cash.plus(positions).toString(),
     },
     holdings,
     trades: account.trades.map(toTradeDTO),
@@ -196,15 +268,23 @@ export async function createAccount(
         type: input.type,
         cash: input.cash ?? "0",
       },
-      include: { _count: { select: { trades: true } } },
+      include: {
+        _count: { select: { trades: true } },
+        trades: {
+          select: {
+            id: true,
+            assetId: true,
+            side: true,
+            quantity: true,
+            price: true,
+            tradeDate: true,
+            createdAt: true,
+            asset: { select: { price: true } },
+          },
+        },
+      },
     });
-    return {
-      id: a.id,
-      name: a.name,
-      type: a.type,
-      cash: a.cash.toString(),
-      tradeCount: a._count.trades,
-    };
+    return toAccountDTO(a);
   } catch (e) {
     handlePrismaError(e, "account name");
   }
@@ -228,15 +308,23 @@ export async function updateAccount(
         type: input.type,
         cash: input.cash,
       },
-      include: { _count: { select: { trades: true } } },
+      include: {
+        _count: { select: { trades: true } },
+        trades: {
+          select: {
+            id: true,
+            assetId: true,
+            side: true,
+            quantity: true,
+            price: true,
+            tradeDate: true,
+            createdAt: true,
+            asset: { select: { price: true } },
+          },
+        },
+      },
     });
-    return {
-      id: a.id,
-      name: a.name,
-      type: a.type,
-      cash: a.cash.toString(),
-      tradeCount: a._count.trades,
-    };
+    return toAccountDTO(a);
   } catch (e) {
     handlePrismaError(e, "account");
   }

@@ -7,6 +7,8 @@ export interface AccountDTO {
   type: AccountType;
   cash: string;
   tradeCount: number;
+  positionsValue: string;
+  marketValue: string;
 }
 
 export interface AssetDTO {
